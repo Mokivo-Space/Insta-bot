@@ -45,6 +45,9 @@ def db(sql, args=(), fetch=False):
     try:
         if DATABASE_URL:
             sql = sql.replace("?", "%s")
+            # Psycopg treats literal percent signs as placeholder escapes.
+            # Double the LIKE wildcard for PostgreSQL while keeping SQLite unchanged.
+            sql = sql.replace("LIKE 'failed:%'", "LIKE 'failed:%%'")
         cur = con.cursor()
         cur.execute(sql, args)
         if not DATABASE_URL:
