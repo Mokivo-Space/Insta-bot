@@ -5,9 +5,27 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 
 # ===== EDIT YOUR KEYWORDS AND REPLIES HERE =====
 REPLIES = {
-    "PRICE": "Hi! The price is ₹499. Reply here if you have questions.",
-    "LINK": "Here is your link: https://example.com",
-    "INFO": "Thanks for asking! Here are the details: ...",
+    "PRICE": " Hey! 👋 Thanks for showing interest in Mokivo Space.
+
+We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
+
+Are you looking to grow your business's Instagram presence, or just exploring what we offer?
+
+Would love to know! 🤝",
+    "LINK": " Hey! 👋 Thanks for showing interest in Mokivo Space.
+
+We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
+
+Are you looking to grow your business's Instagram presence, or just exploring what we offer?
+
+Would love to know! 🤝  ",
+    "INFO": ".   Hey! 👋 Thanks for showing interest in Mokivo Space.
+
+We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
+
+Are you looking to grow your business's Instagram presence, or just exploring what we offer?
+
+Would love to know! 🤝  : ...",
 }
 
 TOKEN = os.getenv("ACCESS_TOKEN", "")
