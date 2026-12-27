@@ -58,13 +58,21 @@ def db(sql, args=(), fetch=False):
 
 
 def init_db():
-    db("CREATE TABLE IF NOT EXISTS logs (comment_id TEXT PRIMARY KEY, username TEXT, text TEXT, status TEXT, at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    db("CREATE TABLE IF NOT EXISTS logs (comment_id TEXT PRIMARY KEY, username TEXT, text TEXT, status TEXT, at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, dm_status TEXT, public_status TEXT)")
+    for column in ("dm_status TEXT", "public_status TEXT"):
+        try:
+            db(f"ALTER TABLE logs ADD COLUMN {column}")
+        except Exception as exc:
+            if "already exists" not in str(exc).lower() and "duplicate column" not in str(exc).lower():
+                raise
     db("CREATE TABLE IF NOT EXISTS campaigns (id " + ("SERIAL" if DATABASE_URL else "INTEGER") + " PRIMARY KEY, keyword TEXT UNIQUE NOT NULL, message TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1)")
     db("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
     for keyword, message in DEFAULT_CAMPAIGNS:
         db("INSERT INTO campaigns(keyword,message,active) VALUES(?,?,1) ON CONFLICT(keyword) DO NOTHING", (keyword, message))
-    db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", ("paused", "0"))
-    db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", ("public_replies", "0"))
+    defaults = {"paused": "0", "public_replies": "0", "dm_mode": "both", "default_dm": DEFAULT_MESSAGE,
+                "public_reply_message": "I've sent you a DM! Please check your inbox. 👋"}
+    for name, value in defaults.items():
+        db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", (name, value))
 
 
 init_db()
@@ -134,96 +142,83 @@ def handle(account_id, comment):
     user = comment.get("from", {})
     if not comment_id or user.get("id") == account_id or setting("paused") == "1":
         return
-    rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1", fetch=True)
-    matched = next(((keyword, message) for keyword, message in rows if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", comment_text, re.I)), None)
-    if not matched:
-        return
-    keyword, message = matched
-    _, inserted = db("INSERT INTO logs(comment_id,username,text,status) VALUES(?,?,?,?) ON CONFLICT(comment_id) DO NOTHING", (comment_id, user.get("username", "?"), comment_text, "sending"))
+    _, inserted = db(
+        "INSERT INTO logs(comment_id,username,text,status,dm_status,public_status) VALUES(?,?,?,?,?,?) ON CONFLICT(comment_id) DO NOTHING",
+        (comment_id, user.get("username", "?"), comment_text, "processing", "pending", "off"),
+    )
     if inserted == 0:
         return
-    try:
-        response = httpx.post(f"{API}/{account_id}/messages", headers=AUTH, timeout=20,
-                              json={"recipient": {"comment_id": comment_id}, "message": {"text": message}})
-        status = "sent" if response.is_success else f"failed: {response.text[:250]}"
-    except httpx.HTTPError as exc:
-        status = f"failed: {type(exc).__name__}"
-    db("UPDATE logs SET status=? WHERE comment_id=?", (status, comment_id))
+    rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
+    matched = next(((keyword, message) for keyword, message in rows
+                    if re.search(rf"(?<!\\w){re.escape(keyword)}(?!\\w)", comment_text, re.I)), None)
+    mode = setting("dm_mode", "both")
+    message = matched[1] if matched else (setting("default_dm", DEFAULT_MESSAGE) if mode == "both" else "")
+    dm_status = "skipped: no keyword match" if not message else "sending"
+    if message:
+        try:
+            response = httpx.post(f"{API}/{account_id}/messages", headers=AUTH, timeout=20,
+                                  json={"recipient": {"comment_id": comment_id}, "message": {"text": message}})
+            dm_status = "sent" if response.is_success else f"failed: {response.text[:250]}"
+        except httpx.HTTPError as exc:
+            dm_status = f"failed: {type(exc).__name__}"
+    public_status = "off"
     if setting("public_replies") == "1":
         try:
-            public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20, data={"message": "I've sent you a DM! Please check your inbox. 👋"})
-            if not public.is_success:
-                db("UPDATE logs SET status=? WHERE comment_id=?", (status + " | public reply failed", comment_id))
-        except httpx.HTTPError:
-            db("UPDATE logs SET status=? WHERE comment_id=?", (status + " | public reply failed", comment_id))
+            public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20,
+                                data={"message": setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")})
+            public_status = "sent" if public.is_success else f"failed: {public.text[:250]}"
+        except httpx.HTTPError as exc:
+            public_status = f"failed: {type(exc).__name__}"
+    db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
+       (f"DM: {dm_status} | Public: {public_status}", dm_status, public_status, comment_id))
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, _: bool = Depends(require_admin)):
     campaigns, _ = db("SELECT id,keyword,message,active FROM campaigns ORDER BY id", fetch=True)
-    notice_key = request.query_params.get("notice", "")
-    notices = {
-        "saved": ("Changes saved successfully.", "success"),
-        "not_found": ("That campaign could not be found. Refresh and try again.", "error"),
-        "invalid": ("Enter a valid keyword and a message before saving.", "error"),
-        "duplicate": ("That keyword is already used by another campaign. Choose a different one.", "error"),
-        "error": ("Something went wrong while saving. Check the service logs.", "error"),
-        "added": ("Campaign added successfully.", "success"),
-        "deleted": ("Campaign deleted.", "success"),
-        "toggled": ("Campaign status updated.", "success"),
-    }
-    notice_text, notice_type = notices.get(notice_key, ("", ""))
-    notice_html = (
-        f'<div class="notice {notice_type}" role="status"><span class="notice-icon">{"✓" if notice_type == "success" else "!"}</span><span>{html.escape(notice_text)}</span><button class="notice-close" type="button" aria-label="Dismiss message" onclick="this.parentElement.remove()">×</button></div>'
-        if notice_text else ""
-    )
-    logs, _ = db("SELECT at,username,text,status FROM logs ORDER BY at DESC LIMIT 30", fetch=True)
+    logs, _ = db("SELECT at,username,text,status,dm_status,public_status FROM logs ORDER BY at DESC LIMIT 100", fetch=True)
     paused = setting("paused") == "1"
     public = setting("public_replies") == "1"
-    active_count = sum(1 for row in campaigns if row[3])
+    mode = setting("dm_mode", "both")
+    fallback = setting("default_dm", DEFAULT_MESSAGE)
+    public_message = setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")
+    total = db("SELECT COUNT(*) FROM logs", fetch=True)[0][0]
+    sent = db("SELECT COUNT(*) FROM logs WHERE dm_status='sent'", fetch=True)[0][0]
+    public_sent = db("SELECT COUNT(*) FROM logs WHERE public_status='sent'", fetch=True)[0][0]
+    failed = db("SELECT COUNT(*) FROM logs WHERE dm_status LIKE 'failed:%' OR public_status LIKE 'failed:%'", fetch=True)[0][0]
+    def esc(v):
+        return html.escape(str(v or ""), quote=True)
     cards = "".join(
-        f'''<article class="campaign {'campaign-disabled' if not row[3] else ''}">
-        <div class="campaign-head"><div><div class="eyebrow">AUTOMATION CAMPAIGN</div><h3>{html.escape(str(row[1]))}</h3></div><span class="pill {'on' if row[3] else 'off'}"><span class="dot"></span>{'Active' if row[3] else 'Disabled'}</span></div>
-        <form method="post" action="/campaign/save" class="campaign-form"><input type="hidden" name="id" value="{row[0]}">
-        <div class="field"><label for="keyword-{row[0]}">Comment keyword</label><input id="keyword-{row[0]}" name="keyword" value="{html.escape(str(row[1]), quote=True)}" required maxlength="40" autocomplete="off"><small>When someone comments this word on your post, this campaign can trigger.</small></div>
-        <div class="field"><label for="message-{row[0]}">Automatic DM message</label><textarea id="message-{row[0]}" name="message" rows="5" required>{html.escape(str(row[2]))}</textarea><small>This exact message is sent privately to the commenter.</small></div>
-        <div class="actions"><button class="primary" type="submit" name="action" value="save"><span class="button-label">Save changes</span><span class="spinner" aria-hidden="true"></span></button><button class="secondary" type="submit" name="action" value="toggle">{'Disable campaign' if row[3] else 'Enable campaign'}</button><button class="danger" type="submit" name="action" value="delete">Delete</button></div></form></article>'''
-        for row in campaigns
+        f'<article class="card campaign"><div class="row"><div><small>KEYWORD CAMPAIGN</small><h3>{esc(r[1])}</h3></div><span class="pill {"on" if r[3] else "off"}">{"ACTIVE" if r[3] else "DISABLED"}</span></div>'
+        f'<form method="post" action="/campaign/save"><input type="hidden" name="id" value="{r[0]}">'
+        f'<label>Trigger keyword<input name="keyword" maxlength="40" value="{esc(r[1])}" required></label>'
+        f'<label>Automatic DM<textarea name="message" rows="4" required>{html.escape(str(r[2] or ""))}</textarea></label>'
+        f'<div class="actions"><button class="primary" name="action" value="save">Save</button><button class="secondary" name="action" value="toggle">{"Disable" if r[3] else "Enable"}</button><button class="danger" name="action" value="delete">Delete</button></div></form></article>'
+        for r in campaigns
     )
     log_rows = "".join(
-        f"<tr><td>{html.escape(str(r[0]))}</td><td>{html.escape(str(r[1] or ''))}</td><td>{html.escape(str(r[2] or ''))}</td><td><span class=\"log-status {'log-ok' if str(r[3]).lower() == 'sent' else 'log-wait' if str(r[3]).lower() == 'sending' else 'log-fail'}\">{html.escape(str(r[3] or ''))}</span></td></tr>"
+        f'<tr><td>{esc(r[0])}</td><td>@{esc(r[1])}</td><td>{esc(r[2])}</td><td>{esc(r[4] or r[3])}</td><td>{esc(r[5] or "—")}</td></tr>'
         for r in logs
     )
-    return f'''<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f6f7fb"><title>Mokivo Space · Automation</title>
-    <style>
-    :root{{--ink:#171923;--muted:#747887;--line:#e8eaf0;--paper:#fff;--bg:#f6f7fb;--accent:#6857e8;--accent-dark:#5141cf;--green:#16834b;--red:#b83c43}}
-    *{{box-sizing:border-box}}html{{scroll-behavior:smooth}}body{{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}}button,input,textarea{{font:inherit}}button{{cursor:pointer;transition:transform .16s ease,box-shadow .16s ease,background .16s ease}}button:active{{transform:scale(.98)}}button:focus-visible,input:focus-visible,textarea:focus-visible{{outline:3px solid #b9b2ff;outline-offset:2px}}
-    .wrap{{max-width:940px;margin:auto;padding:25px 16px 55px}}header{{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:20px;animation:rise .45s ease both}}.brand{{display:flex;align-items:center;gap:12px}}.brand-mark{{width:42px;height:42px;border-radius:14px;background:linear-gradient(135deg,#7868f2,#4c3cc8);color:white;display:grid;place-items:center;font-weight:850;font-size:18px;box-shadow:0 7px 18px #6857e833}}h1{{font-size:23px;line-height:1.15;margin:0;letter-spacing:-.5px}}.muted{{color:var(--muted);font-size:13px}}.status{{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:999px;background:{'#e8f7ee' if not paused else '#fff1e9'};color:{'#176b3c' if not paused else '#a34a20'};font-weight:750;font-size:13px;white-space:nowrap}}.status-dot{{width:8px;height:8px;border-radius:50%;background:{'#20a45d' if not paused else '#df824d'};box-shadow:0 0 0 4px {'#20a45d22' if not paused else '#df824d22'}}}
-    .notice{{display:flex;align-items:center;gap:10px;padding:13px 15px;border-radius:13px;margin:0 0 16px;font-weight:650;animation:notice-in .28s ease both}}.notice.success{{background:#e9f8ef;color:#176b3c;border:1px solid #ccebd8}}.notice.error{{background:#fff0f0;color:#a32e36;border:1px solid #f4d4d6}}.notice-icon{{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#ffffffaa;flex:none}}.notice-close{{margin-left:auto;border:0;background:transparent;color:inherit;font-size:22px;padding:0 4px}}
-    .overview{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:18px 0}}.stat{{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:15px 16px;box-shadow:0 3px 12px #20243a05;animation:rise .45s ease both}}.stat:nth-child(2){{animation-delay:.06s}}.stat:nth-child(3){{animation-delay:.12s}}.stat-label{{font-size:12px;color:var(--muted);font-weight:650}}.stat-value{{font-size:24px;font-weight:800;letter-spacing:-.6px;margin-top:2px}}
-    .panel,.campaign{{background:var(--paper);border:1px solid var(--line);border-radius:17px;padding:18px;margin:13px 0;box-shadow:0 4px 18px #20243a06}}.controls-title{{font-size:15px;font-weight:800;margin:0 0 12px}}.control-row{{display:flex;gap:10px;flex-wrap:wrap}}.control-form{{margin:0}}.control-help{{margin:12px 0 0;color:var(--muted);font-size:13px}}.section-heading{{display:flex;align-items:end;justify-content:space-between;gap:10px;margin:28px 2px 10px}}h2{{font-size:19px;letter-spacing:-.3px;margin:0}}.section-hint{{font-size:12px;color:var(--muted)}}
-    .campaign{{animation:rise .4s ease both;transition:border-color .2s ease,box-shadow .2s ease}}.campaign:focus-within{{border-color:#c8c1ff;box-shadow:0 8px 25px #6857e810}}.campaign-disabled{{background:#fcfcfd}}.campaign-head{{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}}.eyebrow{{font-size:10px;letter-spacing:1.1px;color:#8b8d9b;font-weight:800}}h3{{font-size:18px;margin:1px 0 0;letter-spacing:-.3px}}.pill{{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:750;border-radius:999px;padding:6px 10px;white-space:nowrap}}.pill.on{{background:#e8f7ee;color:#176b3c}}.pill.off{{background:#f0f1f4;color:#666b78}}.dot{{width:6px;height:6px;border-radius:50%;background:currentColor}}
-    .field{{margin:13px 0}}label{{display:block;font-size:13px;font-weight:750;margin:0 0 6px}}input,textarea{{width:100%;border:1px solid #dfe2e9;border-radius:11px;padding:12px 13px;background:#fff;color:var(--ink);font-size:15px;transition:border-color .18s ease,box-shadow .18s ease}}input:focus,textarea:focus{{border-color:#887cf0;box-shadow:0 0 0 3px #887cf01a;outline:0}}textarea{{resize:vertical;min-height:125px;line-height:1.5}}small{{display:block;color:var(--muted);font-size:11px;margin-top:5px}}
-    .actions{{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:15px}}.actions button,.control-row button{{border:0;border-radius:10px;padding:11px 14px;font-weight:750;font-size:13px;min-height:42px}}.primary{{background:var(--ink);color:white;box-shadow:0 3px 8px #17192318}}.primary:hover{{background:#303342;box-shadow:0 5px 13px #17192320}}.secondary{{background:#eff0f5;color:#303342}}.secondary:hover{{background:#e4e6ee}}.danger{{background:#fff0f0;color:#ae343b}}.danger:hover{{background:#ffe3e4}}button:disabled{{opacity:.7;cursor:wait}}.spinner{{display:none;width:14px;height:14px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;margin-left:7px;vertical-align:-2px;animation:spin .7s linear infinite}}button.is-loading .spinner{{display:inline-block}}button.is-loading .button-label{{opacity:.9}}
-    .add-card{{border:1px dashed #c9cbd7;background:#fbfbfe}}.add-card summary{{font-weight:800;cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center}}.add-card summary::-webkit-details-marker{{display:none}}.add-card summary:after{{content:'+';font-size:22px;color:var(--accent)}}.add-card[open] summary:after{{content:'−'}}.add-card form{{margin-top:12px}}
-    .tablewrap{{overflow-x:auto;padding:0}}table{{border-collapse:collapse;width:100%;min-width:580px;font-size:12px}}th{{background:#fafafe;color:#737789;font-weight:750}}td,th{{text-align:left;border-bottom:1px solid #eff0f4;padding:11px 12px;vertical-align:top}}tr:last-child td{{border-bottom:0}}.log-status{{display:inline-block;padding:4px 7px;border-radius:7px;font-size:11px;font-weight:750}}.log-ok{{background:#e8f7ee;color:#176b3c}}.log-wait{{background:#fff6df;color:#8b6511}}.log-fail{{background:#fff0f0;color:#a32e36}}.empty{{color:var(--muted);padding:15px}}
-    footer{{text-align:center;color:#9295a2;font-size:11px;margin-top:25px}}
-    @keyframes rise{{from{{opacity:0;transform:translateY(9px)}}to{{opacity:1;transform:translateY(0)}}}}@keyframes notice-in{{from{{opacity:0;transform:translateY(-6px)}}to{{opacity:1;transform:translateY(0)}}}}@keyframes spin{{to{{transform:rotate(360deg)}}}}
-    @media(max-width:560px){{.wrap{{padding:19px 12px 40px}}h1{{font-size:20px}}.brand-mark{{width:38px;height:38px}}.overview{{gap:8px}}.stat{{padding:12px 10px}}.stat-value{{font-size:21px}}.stat-label{{font-size:11px}}.panel,.campaign{{padding:15px;border-radius:15px}}.actions{{display:grid;grid-template-columns:1fr 1fr}}.actions .primary{{grid-column:1/-1}}.actions button{{width:100%}}.section-heading{{align-items:start;flex-direction:column;gap:2px}}}}
-    @media(prefers-reduced-motion:reduce){{*,*::before,*::after{{animation-duration:.01ms!important;animation-iteration-count:1!important;scroll-behavior:auto!important;transition-duration:.01ms!important}}}}
-    </style></head><body><main class="wrap">
-    <header><div class="brand"><div class="brand-mark">M</div><div><h1>Mokivo Space</h1><div class="muted">Instagram automation dashboard</div></div></div><div class="status"><span class="status-dot"></span>{'Paused' if paused else 'Running'}</div></header>
-    {notice_html}
-    <section class="overview"><div class="stat"><div class="stat-label">Total campaigns</div><div class="stat-value">{len(campaigns)}</div></div><div class="stat"><div class="stat-label">Active campaigns</div><div class="stat-value">{active_count}</div></div><div class="stat"><div class="stat-label">Bot status</div><div class="stat-value" style="font-size:18px;color:{'#a34a20' if paused else '#16834b'}">{'Paused' if paused else 'Running'}</div></div></section>
-    <section class="panel"><h2 class="controls-title">Bot controls</h2><div class="control-row"><form class="control-form" method="post" action="/bot/toggle"><button class="{'secondary' if not paused else 'primary'}" type="submit" name="paused" value="{'0' if paused else '1'}">{'Resume bot' if paused else 'Pause bot'}</button></form><form class="control-form" method="post" action="/settings/public"><button class="secondary" type="submit">Public replies: {'ON' if public else 'OFF'}</button></form></div><p class="control-help">Pausing stops automatic DMs. Public replies are optional and post a short comment after the bot attempts a DM.</p></section>
-    <div class="section-heading"><h2>Your campaigns</h2><span class="section-hint">Edit the keyword and DM each campaign sends.</span></div>
-    {cards or '<p class="empty">No campaigns yet. Add one below.</p>'}
-    <details class="campaign add-card"><summary>Add a new campaign</summary><form method="post" action="/campaign/add"><div class="field"><label for="new-keyword">Comment keyword</label><input id="new-keyword" name="keyword" placeholder="e.g. DETAILS" required maxlength="40" autocomplete="off"><small>Choose a short word people can comment on your Instagram post.</small></div><div class="field"><label for="new-message">Automatic DM message</label><textarea id="new-message" name="message" rows="5" placeholder="Write the message people will receive..." required></textarea></div><div class="actions"><button class="primary" type="submit"><span class="button-label">Add campaign</span><span class="spinner" aria-hidden="true"></span></button></div></form></details>
-    <div class="section-heading"><h2>Recent activity</h2><span class="section-hint">Latest 30 comment events (UTC).</span></div><section class="panel tablewrap"><table><thead><tr><th>Time (UTC)</th><th>Username</th><th>Comment</th><th>Result</th></tr></thead><tbody>{log_rows or '<tr><td colspan="4" class="empty">No activity yet. New matching comments will appear here.</td></tr>'}</tbody></table></section>
-    <footer>Keep your dashboard password and Instagram access token private.</footer></main>
-    <script>
-    document.querySelectorAll('form').forEach(function(form){{form.addEventListener('submit',function(event){{var button=event.submitter;if(!button)return;if(button.value==='delete'&&!confirm('Delete this campaign? This cannot be undone.')){{event.preventDefault();return;}}button.disabled=true;button.classList.add('is-loading');var label=button.querySelector('.button-label');if(label)label.textContent=button.name==='action'&&button.value==='save'?'Saving…':button.name==='action'&&button.value==='toggle'?'Updating…':'Adding…';}});}});
-    </script></body></html>'''
+    notice_text = {"saved":"Changes saved successfully.", "toggled":"Setting updated.", "added":"Campaign added.",
+                   "deleted":"Campaign deleted.", "invalid":"Please complete all required fields.",
+                   "duplicate":"That keyword is already in use.", "not_found":"Campaign not found."}.get(request.query_params.get("notice", ""), "")
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mokivo Space · Control Center</title>
+<style>
+:root{{--bg:#f7f8fc;--ink:#191929;--muted:#777b8d;--line:#e9eaf1;--purple:#6655df}}*{{box-sizing:border-box}}body{{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 system-ui,sans-serif}}button,input,textarea{{font:inherit}}button{{cursor:pointer}}.shell{{max-width:1160px;margin:auto;padding:23px 16px 50px}}header{{display:flex;justify-content:space-between;align-items:center;margin-bottom:20px;animation:rise .5s both}}.brand{{display:flex;gap:12px;align-items:center}}.logo{{width:44px;height:44px;border-radius:15px;background:linear-gradient(140deg,#8879ff,#4d3bc6);display:grid;place-items:center;color:white;font-size:20px;font-weight:900;box-shadow:0 8px 22px #6655df40}}h1{{font-size:21px;margin:0}}.muted,small,.hint{{color:var(--muted);font-size:12px}}.status{{background:white;border:1px solid var(--line);border-radius:30px;padding:8px 13px;font-weight:750;font-size:12px}}.layout{{display:grid;grid-template-columns:195px minmax(0,1fr);gap:18px}}aside{{position:sticky;top:15px;align-self:start;background:white;border:1px solid var(--line);border-radius:17px;padding:8px}}.nav{{display:block;width:100%;text-align:left;border:0;background:transparent;padding:12px;border-radius:10px;color:#686c7d;font-weight:750;margin:2px 0}}.nav.active,.nav:hover{{background:#f0efff;color:#5343cf}}.nav span{{display:inline-block;width:25px}}.content{{min-width:0}}.hero{{background:linear-gradient(110deg,#211d42,#5143a5 70%,#7769e4);color:white;padding:23px;border-radius:20px;position:relative;overflow:hidden;animation:rise .5s .05s both}}.hero:after{{content:"";position:absolute;width:230px;height:230px;border:1px solid #ffffff30;border-radius:50%;right:-45px;top:-120px;box-shadow:0 0 0 25px #ffffff0b,0 0 0 52px #ffffff08}}.hero small{{color:#d8d2ff;letter-spacing:1.5px;font-weight:800}}.hero h2{{font-size:25px;margin:5px 0}}.hero p{{margin:0;color:#e4e0ff;max-width:510px}}.stats{{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 20px}}.stat,.card{{background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 5px 18px #20204008}}.stat{{padding:14px;animation:rise .5s both}}.stat-label{{font-size:10px;color:var(--muted);font-weight:800}}.stat-value{{font-size:25px;font-weight:850}}.section{{display:none;animation:rise .25s ease}}.section.active{{display:block}}.section-head{{display:flex;justify-content:space-between;align-items:end;margin:22px 0 12px;gap:10px}}h2{{font-size:19px;margin:0}}h3{{font-size:16px;margin:2px 0}}.card{{padding:18px;margin-bottom:13px}}.row{{display:flex;justify-content:space-between;align-items:center;gap:14px}}.row+.row{{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}}.row-title{{font-weight:800}}.row-desc{{font-size:12px;color:var(--muted);margin-top:3px}}.switch-form{{margin:0}}.switch{{width:49px;height:28px;border:0;border-radius:30px;padding:3px;background:#d8dae4;transition:.22s}}.switch:after{{content:"";display:block;width:22px;height:22px;background:white;border-radius:50%;box-shadow:0 1px 4px #0002;transition:.22s}}.switch.on{{background:var(--purple)}}.switch.on:after{{transform:translateX(21px)}}label{{display:block;font-size:12px;font-weight:750;margin:13px 0 6px}}input,textarea{{display:block;width:100%;border:1px solid #dfe1e9;border-radius:10px;padding:11px;margin-top:5px;background:white;color:var(--ink);outline:0}}input:focus,textarea:focus{{border-color:#8174ed;box-shadow:0 0 0 3px #8174ed20}}textarea{{resize:vertical;line-height:1.5;min-height:110px}}button.primary,button.secondary,button.danger{{border:0;border-radius:9px;padding:10px 13px;font-size:12px;font-weight:800}}.primary{{background:var(--purple);color:white}}.secondary{{background:#eff0f5;color:#45485a}}.danger{{background:#fff0f1;color:#b23d4a}}.actions{{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}}.pill{{font-size:10px;padding:5px 9px;border-radius:20px;font-weight:850}}.pill.on{{background:#e7f8ef;color:#16804e}}.pill.off{{background:#f0f1f5;color:#777}}.campaign-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}.campaign{{margin:0}}.mode{{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0}}.mode label{{display:flex;align-items:center;gap:7px;margin:0}}.mode input{{width:auto;margin:0;accent-color:var(--purple)}}.table-wrap{{overflow:auto;padding:0}}table{{border-collapse:collapse;width:100%;min-width:650px;font-size:11px}}th,td{{padding:11px;text-align:left;border-bottom:1px solid #eff0f4;vertical-align:top;overflow-wrap:anywhere}}th{{background:#fafaff;color:var(--muted)}}.notice{{background:#e8f8ef;color:#176b43;border:1px solid #c8ecd8;padding:11px 14px;border-radius:11px;margin-bottom:12px;font-weight:750}}@keyframes rise{{from{{opacity:0;transform:translateY(9px)}}to{{opacity:1;transform:translateY(0)}}}}@media(max-width:760px){{.shell{{padding:16px 11px 40px}}.layout{{grid-template-columns:1fr;gap:11px}}aside{{position:static;display:flex;overflow:auto;gap:3px;padding:5px}}.nav{{white-space:nowrap;width:auto;padding:10px}}.stats{{grid-template-columns:repeat(2,1fr)}}.campaign-grid{{grid-template-columns:1fr}}.hero h2{{font-size:22px}}}}@media(prefers-reduced-motion:reduce){{*,*:before,*:after{{animation-duration:.01ms!important;transition-duration:.01ms!important}}}}
+</style></head><body><div class="shell"><header><div class="brand"><div class="logo">M</div><div><h1>Mokivo Space</h1><div class="muted">Instagram automation · Control center</div></div></div><div class="status">● {'Paused' if paused else 'System running'}</div></header>
+{f'<div class="notice">{esc(notice_text)}</div>' if notice_text else ''}
+<div class="layout"><aside><button class="nav active" data-tab="overview"><span>◫</span>Overview</button><button class="nav" data-tab="dm"><span>✉</span>DM automation</button><button class="nav" data-tab="campaigns"><span>⌘</span>Campaigns</button><button class="nav" data-tab="public"><span>↗</span>Public replies</button><button class="nav" data-tab="analytics"><span>▥</span>Analytics</button><button class="nav" data-tab="activity"><span>◷</span>Activity logs</button></aside><main class="content">
+<div class="hero"><small>MOKIVO SPACE / AUTOMATION</small><h2>Your Instagram, on autopilot.</h2><p>Manage comment-to-DM campaigns, public replies and automation activity.</p></div>
+<div class="stats"><div class="stat"><div class="stat-label">COMMENTS TRACKED</div><div class="stat-value">{total}</div></div><div class="stat"><div class="stat-label">DMs SENT</div><div class="stat-value">{sent}</div></div><div class="stat"><div class="stat-label">PUBLIC REPLIES</div><div class="stat-value">{public_sent}</div></div><div class="stat"><div class="stat-label">FAILED ACTIONS</div><div class="stat-value">{failed}</div></div></div>
+<section id="overview" class="section active"><div class="section-head"><h2>Quick controls</h2><span class="hint">Changes save instantly</span></div><div class="card"><div class="row"><div><div class="row-title">Automation master switch</div><div class="row-desc">Pause all comment automation without deleting campaigns.</div></div><form class="switch-form" method="post" action="/bot/toggle"><button class="switch {'on' if not paused else ''}" aria-label="Toggle bot" name="paused" value="{'1' if not paused else '0'}"></button></form></div><div class="row"><div><div class="row-title">Public replies</div><div class="row-desc">Optional public response alongside the DM flow.</div></div><form class="switch-form" method="post" action="/settings/public"><button class="switch {'on' if public else ''}" aria-label="Toggle public replies"></button></form></div></div></section>
+<section id="dm" class="section"><div class="section-head"><h2>DM automation</h2><span class="hint">Keyword + fallback</span></div><div class="card"><div class="row-title">Choose how DMs are sent</div><div class="hint">Keyword campaign messages take priority. Unmatched comments get your custom fallback DM when Both is selected.</div><form method="post" action="/settings/dm"><div class="mode"><label><input type="radio" name="dm_mode" value="both" {'checked' if mode == 'both' else ''}>Both</label><label><input type="radio" name="dm_mode" value="keywords" {'checked' if mode == 'keywords' else ''}>Keywords only</label></div><label>Custom fallback DM<textarea name="default_dm" required>{html.escape(fallback)}</textarea></label><button class="primary">Save DM settings</button></form></div></section>
+<section id="campaigns" class="section"><div class="section-head"><h2>Keyword campaigns</h2><span class="hint">{len(campaigns)} configured</span></div><div class="campaign-grid">{cards or '<div class="card">No campaigns yet.</div>'}</div><details class="card" style="margin-top:12px"><summary style="font-weight:800;cursor:pointer">＋ Add a campaign</summary><form method="post" action="/campaign/add"><label>Keyword<input name="keyword" maxlength="40" placeholder="e.g. DETAILS" required></label><label>DM message<textarea name="message" required placeholder="Write the message..."></textarea></label><button class="primary">Create campaign</button></form></details></section>
+<section id="public" class="section"><div class="section-head"><h2>Public replies</h2><span class="hint">Optional feature</span></div><div class="card"><div class="row"><div><div class="row-title">Enable public replies</div><div class="row-desc">Independent of DM automation. Meta permissions and reply limits apply.</div></div><form class="switch-form" method="post" action="/settings/public"><button class="switch {'on' if public else ''}" aria-label="Toggle public replies"></button></form></div><form method="post" action="/settings/public-message"><label>Public reply text<textarea name="public_reply_message" required>{html.escape(public_message)}</textarea></label><button class="primary">Save public reply</button></form></div></section>
+<section id="analytics" class="section"><div class="section-head"><h2>Analytics</h2><span class="hint">Lifetime bot activity</span></div><div class="card"><b>What these numbers mean</b><p class="hint">Counts come from webhook comments recorded by Mokivo Space: comments tracked, successful DMs, successful public replies and failed actions. Post views, reach, likes and follower growth need a separate Instagram Insights API integration; this bot does not currently collect them.</p></div></section>
+<section id="activity" class="section"><div class="section-head"><h2>Activity logs</h2><span class="hint">Latest 100 comments · UTC</span></div><div class="card table-wrap"><table><thead><tr><th>Time</th><th>Account</th><th>Comment</th><th>DM result</th><th>Public result</th></tr></thead><tbody>{log_rows or '<tr><td colspan="5">No activity yet.</td></tr>'}</tbody></table></div></section>
+</main></div></div>
+<script>const navs=[...document.querySelectorAll('.nav')],secs=[...document.querySelectorAll('.section')];navs.forEach(n=>n.addEventListener('click',()=>{{navs.forEach(x=>x.classList.toggle('active',x===n));secs.forEach(x=>x.classList.toggle('active',x.id===n.dataset.tab));}}));document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',e=>{{const b=e.submitter;if(b&&b.name==='action'&&b.value==='delete'&&!confirm('Delete this campaign?'))e.preventDefault();}}));</script></main></body></html>"""
 
 
 async def form_data(request: Request):
@@ -241,6 +236,28 @@ async def bot_toggle(request: Request, _: bool = Depends(require_admin)):
 def public_toggle(_: bool = Depends(require_admin)):
     set_setting("public_replies", "0" if setting("public_replies") == "1" else "1")
     return RedirectResponse("/dashboard?notice=toggled", status_code=303)
+
+
+@app.post("/settings/dm")
+async def dm_settings(request: Request, _: bool = Depends(require_admin)):
+    form = await form_data(request)
+    mode = form.get("dm_mode", "both")
+    message = form.get("default_dm", "").strip()
+    if mode not in ("both", "keywords") or not message:
+        return RedirectResponse("/dashboard?notice=invalid", status_code=303)
+    set_setting("dm_mode", mode)
+    set_setting("default_dm", message)
+    return RedirectResponse("/dashboard?notice=saved", status_code=303)
+
+
+@app.post("/settings/public-message")
+async def public_message_settings(request: Request, _: bool = Depends(require_admin)):
+    form = await form_data(request)
+    message = form.get("public_reply_message", "").strip()
+    if not message:
+        return RedirectResponse("/dashboard?notice=invalid", status_code=303)
+    set_setting("public_reply_message", message)
+    return RedirectResponse("/dashboard?notice=saved", status_code=303)
 
 
 @app.post("/campaign/add")
