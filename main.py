@@ -3,30 +3,34 @@ import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
+
 # ===== EDIT YOUR KEYWORDS AND REPLIES HERE =====
 REPLIES = {
-    "PRICE": " Hey! 👋 Thanks for showing interest in Mokivo Space.
+    "PRICE": """Hey! 👋 Thanks for showing interest in Mokivo Space.
 
 We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
 
 Are you looking to grow your business's Instagram presence, or just exploring what we offer?
 
-Would love to know! 🤝",
-    "LINK": " Hey! 👋 Thanks for showing interest in Mokivo Space.
+Would love to know! 🤝""",
+
+    "LINK": """Hey! 👋 Thanks for showing interest in Mokivo Space.
 
 We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
 
 Are you looking to grow your business's Instagram presence, or just exploring what we offer?
 
-Would love to know! 🤝  ",
-    "INFO": ".   Hey! 👋 Thanks for showing interest in Mokivo Space.
+Would love to know! 🤝""",
+
+    "INFO": """Hey! 👋 Thanks for showing interest in Mokivo Space.
 
 We help businesses build a stronger Instagram presence through content management, profile optimization and social media services.
 
 Are you looking to grow your business's Instagram presence, or just exploring what we offer?
 
-Would love to know! 🤝  : ...",
+Would love to know! 🤝""",
 }
+
 
 TOKEN = os.getenv("ACCESS_TOKEN", "")
 APP_SECRET = os.getenv("APP_SECRET", "")
