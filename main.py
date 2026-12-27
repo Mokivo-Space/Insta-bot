@@ -97,7 +97,8 @@ def require_admin(credentials: HTTPBasicCredentials = Depends(security)):
         raise HTTPException(status_code=401, detail="Incorrect dashboard password", headers={"WWW-Authenticate": "Basic"})
     return True
 
-
+from ai_studio import install_ai_studio
+install_ai_studio(app, db, require_admin)
 def admin_key(key):
     if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Wrong key")
