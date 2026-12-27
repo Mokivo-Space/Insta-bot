@@ -70,6 +70,7 @@ def init_db():
                 raise
     db("CREATE TABLE IF NOT EXISTS campaigns (id " + ("SERIAL" if DATABASE_URL else "INTEGER") + " PRIMARY KEY, keyword TEXT UNIQUE NOT NULL, message TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1)")
     db("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+    db("CREATE TABLE IF NOT EXISTS post_controls (post_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, caption TEXT, media_type TEXT, thumbnail_url TEXT, media_url TEXT, permalink TEXT, published_at TEXT, enabled INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
     for keyword, message in DEFAULT_CAMPAIGNS:
         db("INSERT INTO campaigns(keyword,message,active) VALUES(?,?,1) ON CONFLICT(keyword) DO NOTHING", (keyword, message))
     defaults = {"paused": "0", "public_replies": "0", "dm_mode": "both", "default_dm": DEFAULT_MESSAGE,
@@ -145,6 +146,12 @@ def handle(account_id, comment):
     user = comment.get("from", {})
     if not comment_id or user.get("id") == account_id or setting("paused") == "1":
         return
+    media = comment.get("media", {}) or {}
+    media_id = str(media.get("id", "")).strip()
+    if media_id:
+        post_rows, _ = db("SELECT enabled FROM post_controls WHERE post_id=?", (media_id,), True)
+        if post_rows and int(post_rows[0][0]) == 0:
+            return
     _, inserted = db(
         "INSERT INTO logs(comment_id,username,text,status,dm_status,public_status) VALUES(?,?,?,?,?,?) ON CONFLICT(comment_id) DO NOTHING",
         (comment_id, user.get("username", "?"), comment_text, "processing", "pending", "off"),
@@ -246,7 +253,8 @@ aside{{position:sticky;top:16px;background:#101322d9;backdrop-filter:blur(18px);
 label{{display:block;font-size:12px;font-weight:750;margin:13px 0 6px;color:#c7c9df}}input,textarea{{display:block;width:100%;border:1px solid #343851;border-radius:11px;padding:12px;margin-top:5px;background:#0b0e1b;color:var(--ink);outline:0;transition:border-color .2s,box-shadow .2s}}input:focus,textarea:focus{{border-color:#8b7cff;box-shadow:0 0 0 3px #8174ed25}}textarea{{resize:vertical;line-height:1.55;min-height:110px}}input::placeholder,textarea::placeholder{{color:#626781}}
 button.primary,button.secondary,button.danger{{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:850;transition:transform .18s,filter .18s,box-shadow .18s}}button.primary{{background:linear-gradient(120deg,#8978ff,#6250dc);color:white;box-shadow:0 6px 18px #6e5ce544}}button.secondary{{background:#24283e;color:#d9dbef;border-color:#363b57}}button.danger{{background:#3a202d;color:#ff9bab;border-color:#633044}}button.primary:hover,button.secondary:hover,button.danger:hover{{transform:translateY(-2px);filter:brightness(1.12)}}button.primary:active,button.secondary:active,button.danger:active{{transform:scale(.98)}}
 .actions{{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}}.pill{{font-size:10px;padding:5px 9px;border-radius:20px;font-weight:850;letter-spacing:.5px}}.pill.on{{background:#123b31;color:#72e5b0;border:1px solid #23644e}}.pill.off{{background:#282b3b;color:#a3a6bd;border:1px solid #393d53}}
-.campaign-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}.campaign{{margin:0;transition:transform .22s,border-color .22s}}.campaign:hover{{transform:translateY(-3px);border-color:#6559a8}}.mode{{display:flex;gap:16px;flex-wrap:wrap;margin:13px 0}}.mode label{{display:flex;align-items:center;gap:8px;margin:0}}.mode input{{width:auto;margin:0;accent-color:var(--purple)}}
+.campaign-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}.campaign{{margin:0;transition:transform .22s,border-color .22s}}.campaign:hover{{transform:translateY(-3px);border-color:#6559a8}}
+.post-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}}.post-card{{min-width:0;overflow:hidden;padding:0;transition:transform .2s,border-color .2s}}.post-card:hover{{transform:translateY(-3px);border-color:#7665ff88}}.post-cover{{width:100%;aspect-ratio:4/5;display:block;object-fit:cover;background:linear-gradient(145deg,#29234d,#142d3b)}}.post-cover-wrap{{position:relative;background:#15182a}}.post-type{{position:absolute;left:9px;top:9px;background:#080912d9;border:1px solid #ffffff30;border-radius:20px;padding:4px 8px;font-size:9px;font-weight:850;letter-spacing:.5px}}.post-body{{padding:12px}}.post-caption{{font-size:11px;color:#c8cbe0;line-height:1.45;min-height:32px;overflow-wrap:anywhere}}.post-meta{{font-size:10px;color:var(--muted);margin:8px 0}}.post-controls{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}}.post-open{{color:#bdb4ff;text-decoration:none;font-size:11px;font-weight:800}}.post-open:hover{{text-decoration:underline}}.post-state{{font-size:10px;font-weight:850}}.post-state.on{{color:var(--green)}}.post-state.off{{color:#ff9bab}}@media(max-width:850px){{.post-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:430px){{.post-grid{{gap:8px}}.post-body{{padding:10px}}.post-cover{{aspect-ratio:3/4}}}}.mode{{display:flex;gap:16px;flex-wrap:wrap;margin:13px 0}}.mode label{{display:flex;align-items:center;gap:8px;margin:0}}.mode input{{width:auto;margin:0;accent-color:var(--purple)}}
 .table-wrap{{overflow:auto;padding:0}}table{{border-collapse:collapse;width:100%;min-width:650px;font-size:11px}}th,td{{padding:12px;text-align:left;border-bottom:1px solid #292d43;vertical-align:top;overflow-wrap:anywhere}}th{{background:#191c30;color:#a7abc4;position:sticky;top:0}}td{{color:#d2d4e8}}
 .notice{{background:#12382f;color:#91f0c2;border:1px solid #28694f;padding:11px 14px;border-radius:12px;margin-bottom:13px;font-weight:750;animation:fade-up .25s both;box-shadow:0 8px 25px #0002}}
 details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
@@ -260,12 +268,13 @@ details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
 @media(prefers-reduced-motion:reduce){{*,*:before,*:after{{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}}}
 </style></head><body><div class="shell"><header><div class="brand"><div class="logo">M</div><div><h1>Mokivo Space</h1><div class="muted">Instagram automation · Control center</div></div></div><div class="status">● {'Paused' if paused else 'System running'}</div></header>
 {f'<div class="notice">{esc(notice_text)}</div>' if notice_text else ''}
-<div class="layout"><aside><button class="nav active" data-tab="overview"><span>◫</span>Overview</button><button class="nav" data-tab="dm"><span>✉</span>DM automation</button><button class="nav" data-tab="campaigns"><span>⌘</span>Campaigns</button><button class="nav" data-tab="public"><span>↗</span>Public replies</button><button class="nav" data-tab="analytics"><span>▥</span>Analytics</button><button class="nav" data-tab="activity"><span>◷</span>Activity logs</button></aside><main class="content">
+<div class="layout"><aside><button class="nav active" data-tab="overview"><span>◫</span>Overview</button><button class="nav" data-tab="dm"><span>✉</span>DM automation</button><button class="nav" data-tab="campaigns"><span>⌘</span>Campaigns</button><button class="nav" data-tab="posts"><span>▣</span>Post manager</button><button class="nav" data-tab="public"><span>↗</span>Public replies</button><button class="nav" data-tab="analytics"><span>▥</span>Analytics</button><button class="nav" data-tab="activity"><span>◷</span>Activity logs</button></aside><main class="content">
 <div class="hero"><small>MOKIVO SPACE / AUTOMATION</small><h2>Your Instagram, on autopilot.</h2><p>Manage comment-to-DM campaigns, public replies and automation activity.</p></div>
 <div class="stats"><div class="stat"><div class="stat-label">COMMENTS TRACKED</div><div class="stat-value">{total}</div></div><div class="stat"><div class="stat-label">DMs SENT</div><div class="stat-value">{sent}</div></div><div class="stat"><div class="stat-label">PUBLIC REPLIES</div><div class="stat-value">{public_sent}</div></div><div class="stat"><div class="stat-label">FAILED ACTIONS</div><div class="stat-value">{failed}</div></div></div>
 <section id="overview" class="section active"><div class="section-head"><h2>Quick controls</h2><span class="hint">Changes save instantly</span></div><div class="card"><div class="row"><div><div class="row-title">Automation master switch</div><div class="row-desc">Pause all comment automation without deleting campaigns.</div></div><form class="switch-form" method="post" action="/bot/toggle"><button class="switch {'on' if not paused else ''}" aria-label="Toggle bot" name="paused" value="{'1' if not paused else '0'}"></button></form></div><div class="row"><div><div class="row-title">Public replies</div><div class="row-desc">Optional public response alongside the DM flow.</div></div><form class="switch-form" method="post" action="/settings/public"><button class="switch {'on' if public else ''}" aria-label="Toggle public replies"></button></form></div></div></section>
 <section id="dm" class="section"><div class="section-head"><h2>DM automation</h2><span class="hint">Keyword + fallback</span></div><div class="card"><div class="row-title">Choose how DMs are sent</div><div class="hint">Keyword campaign messages take priority. Unmatched comments get your custom fallback DM when Both is selected.</div><form method="post" action="/settings/dm"><div class="mode"><label><input type="radio" name="dm_mode" value="both" {'checked' if mode == 'both' else ''}>Both</label><label><input type="radio" name="dm_mode" value="keywords" {'checked' if mode == 'keywords' else ''}>Keywords only</label></div><label>Custom fallback DM<textarea name="default_dm" required>{html.escape(fallback)}</textarea></label><button class="primary">Save DM settings</button></form></div></section>
 <section id="campaigns" class="section"><div class="section-head"><h2>Keyword campaigns</h2><span class="hint">{len(campaigns)} configured</span></div><div class="campaign-grid">{cards or '<div class="card">No campaigns yet.</div>'}</div><details class="card" style="margin-top:12px"><summary style="font-weight:800;cursor:pointer">＋ Add a campaign</summary><form method="post" action="/campaign/add"><label>Keyword<input name="keyword" maxlength="40" placeholder="e.g. DETAILS" required></label><label>DM message<textarea name="message" required placeholder="Write the message..."></textarea></label><button class="primary">Create campaign</button></form></details></section>
+<section id="posts" class="section"><div class="section-head"><div><h2>Post manager</h2><span class="hint">Choose which posts can trigger automation.</span></div><div class="actions" style="margin:0"><button class="secondary" id="posts-refresh" type="button">↻ Refresh posts</button></div></div><div class="card"><div class="row"><div><div class="row-title">Post automation controls</div><div class="row-desc">Turn off individual reels or posts without affecting the rest of your account.</div></div><div class="actions" style="margin:0"><button class="secondary" id="posts-enable-all" type="button">Enable all</button><button class="secondary" id="posts-disable-all" type="button">Disable all</button></div></div></div><div id="posts-status" class="hint" role="status">Loading your recent Instagram posts…</div><div id="posts-grid" class="post-grid"></div><div class="hint" style="margin-top:10px">Showing up to 50 recent posts. Reel/video covers use Instagram's thumbnail when available.</div></section>
 <section id="public" class="section"><div class="section-head"><h2>Public replies</h2><span class="hint">Optional feature</span></div><div class="card"><div class="row"><div><div class="row-title">Enable public replies</div><div class="row-desc">Independent of DM automation. Meta permissions and reply limits apply.</div></div><form class="switch-form" method="post" action="/settings/public"><button class="switch {'on' if public else ''}" aria-label="Toggle public replies"></button></form></div><form method="post" action="/settings/public-message"><label>Public reply text<textarea name="public_reply_message" required>{html.escape(public_message)}</textarea></label><button class="primary">Save public reply</button></form></div></section>
 <section id="analytics" class="section"><div class="section-head"><h2>Analytics</h2><span class="hint">Lifetime bot activity</span></div><div class="card"><b>What these numbers mean</b><p class="hint">Counts come from webhook comments recorded by Mokivo Space: comments tracked, successful DMs, successful public replies and failed actions. Post views, reach, likes and follower growth need a separate Instagram Insights API integration; this bot does not currently collect them.</p></div></section>
 <section id="activity" class="section"><div class="section-head"><h2>Activity logs</h2><span class="hint">Latest 100 comments · UTC</span></div><div class="card table-wrap"><table><thead><tr><th>Time</th><th>Account</th><th>Comment</th><th>DM result</th><th>Public result</th></tr></thead><tbody>{log_rows or '<tr><td colspan="5">No activity yet.</td></tr>'}</tbody></table></div></section>
@@ -274,7 +283,16 @@ details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
 (()=>{{
  const navs=[...document.querySelectorAll('.nav')],secs=[...document.querySelectorAll('.section')];
  const activate=(id)=>{{const safe=secs.some(s=>s.id===id)?id:'overview';navs.forEach(n=>n.classList.toggle('active',n.dataset.tab===safe));secs.forEach(s=>s.classList.toggle('active',s.id===safe));try{{sessionStorage.setItem('mokivo-tab',safe)}}catch(e){{}}}};
- navs.forEach(n=>n.addEventListener('click',()=>activate(n.dataset.tab)));
+ navs.forEach(n=>n.addEventListener('click',()=>{{activate(n.dataset.tab);if(n.dataset.tab==='posts'&&!postsLoaded)loadPosts()}}));
+ let postsLoaded=false,postBusy=false;
+ const postsGrid=document.getElementById('posts-grid'),postsStatus=document.getElementById('posts-status');
+ const escHtml=v=>String(v??'').replace(/[&<>\"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}}[c]));
+ async function postAction(path,body){{const r=await fetch(path,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body||{{}})}});if(!r.ok){{let msg='Request failed';try{{msg=(await r.json()).detail||msg}}catch(e){{}}throw new Error(msg)}}return r.json()}}
+ async function loadPosts(force=false){{if(postBusy)return;postBusy=true;postsStatus.textContent='Loading your Instagram posts…';if(force)postsGrid.innerHTML='';try{{const r=await fetch('/api/posts',{{cache:'no-store'}});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not load posts');const items=data.posts||[];postsGrid.innerHTML=items.map(p=>{{const cover=p.thumbnail_url||p.media_url||'';const caption=(p.caption||'No caption').trim();const date=p.published_at?new Date(p.published_at).toLocaleDateString():'';const type=(p.media_type||'POST')==='VIDEO'?'REEL / VIDEO':(p.media_type||'POST');return `<article class="card post-card"><div class="post-cover-wrap">${{cover?`<img class="post-cover" src="${{escHtml(cover)}}" alt="Instagram post cover" loading="lazy" onerror="this.style.display='none'">`:`<div class="post-cover" style="display:grid;place-items:center;color:#a99cff">MOKIVO</div>`}}<span class="post-type">${{escHtml(type)}}</span></div><div class="post-body"><div class="post-caption">${{escHtml(caption.slice(0,105))}}${{caption.length>105?'…':''}}</div><div class="post-meta">${{escHtml(date)}} · ID ${{escHtml(String(p.post_id).slice(-7))}}</div><div class="post-controls"><span class="post-state ${{p.enabled?'on':'off'}}">${{p.enabled?'AUTOMATION ON':'AUTOMATION OFF'}}</span><button type="button" class="switch ${{p.enabled?'on':''}} post-toggle" data-id="${{escHtml(p.post_id)}}" data-enabled="${{p.enabled?'1':'0'}}" aria-label="Toggle automation for post"></button></div>${{p.permalink?`<a class="post-open" href="${{escHtml(p.permalink)}}" target="_blank" rel="noopener">Open on Instagram ↗</a>`:''}}</div></article>`}}).join('');postsStatus.textContent=items.length?`Showing ${{items.length}} recent posts for @${{data.username||'your account'}}.`:'No posts were returned by Instagram.';postsLoaded=true}}catch(e){{postsStatus.textContent='Could not load posts: '+e.message+' — check Instagram API permissions and try refresh.';postsLoaded=false}}finally{{postBusy=false}}}}
+ postsGrid.addEventListener('click',async e=>{{const b=e.target.closest('.post-toggle');if(!b)return;const old=b.dataset.enabled==='1',id=b.dataset.id;b.disabled=true;try{{await postAction('/api/posts/'+encodeURIComponent(id)+'/toggle',{{enabled:!old}});await loadPosts(true)}}catch(err){{postsStatus.textContent='Could not save this post: '+err.message}}finally{{b.disabled=false}}}});
+ document.getElementById('posts-refresh').addEventListener('click',()=>loadPosts(true));
+ document.getElementById('posts-enable-all').addEventListener('click',async()=>{{try{{await postAction('/api/posts/bulk',{{enabled:true}});await loadPosts(true)}}catch(e){{postsStatus.textContent=e.message}}}});
+ document.getElementById('posts-disable-all').addEventListener('click',async()=>{{if(!confirm('Disable automation on all posts?'))return;try{{await postAction('/api/posts/bulk',{{enabled:false}});await loadPosts(true)}}catch(e){{postsStatus.textContent=e.message}}}});
  let saved='overview';try{{saved=sessionStorage.getItem('mokivo-tab')||'overview'}}catch(e){{}}activate(saved);
  document.querySelectorAll('.stat-value').forEach(el=>{{const target=Number(el.textContent.trim());if(!Number.isFinite(target)||target<=0)return;const duration=650,start=performance.now();const tick=now=>{{const p=Math.min(1,(now-start)/duration);el.textContent=Math.round(target*(1-Math.pow(1-p,3))).toLocaleString();if(p<1)requestAnimationFrame(tick)}};el.textContent='0';requestAnimationFrame(tick)}});
  document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',e=>{{const b=e.submitter;if(b&&b.name==='action'&&b.value==='delete'&&!confirm('Delete this campaign?'))e.preventDefault();}}));
@@ -376,6 +394,80 @@ async def campaign_save(request: Request, _: bool = Depends(require_admin)):
     if count == 0:
         return RedirectResponse("/dashboard?notice=not_found", status_code=303)
     return RedirectResponse("/dashboard?notice=saved", status_code=303)
+
+
+@app.get("/api/posts")
+def list_posts(_: bool = Depends(require_admin)):
+    """Fetch recent media from the connected Instagram account and merge saved switches."""
+    try:
+        account_response = httpx.get(
+            f"{API}/me/assigned_instagram_accounts", headers=AUTH,
+            params={"fields": "id,username"}, timeout=20,
+        )
+        account_response.raise_for_status()
+        accounts = account_response.json().get("data", [])
+        if not accounts:
+            raise HTTPException(404, "No assigned Instagram account was found. Reconnect the account first.")
+        account = accounts[0]
+        account_id = str(account["id"])
+        media_response = httpx.get(
+            f"{API}/{account_id}/media", headers=AUTH,
+            params={"fields": "id,caption,media_type,media_url,thumbnail_url,permalink,timestamp", "limit": 50},
+            timeout=25,
+        )
+        media_response.raise_for_status()
+        media_items = media_response.json().get("data", [])
+        for item in media_items:
+            post_id = str(item.get("id", "")).strip()
+            if not post_id:
+                continue
+            db(
+                "INSERT INTO post_controls(post_id,account_id,caption,media_type,thumbnail_url,media_url,permalink,published_at,enabled) VALUES(?,?,?,?,?,?,?,?,1) ON CONFLICT(post_id) DO UPDATE SET account_id=excluded.account_id,caption=excluded.caption,media_type=excluded.media_type,thumbnail_url=excluded.thumbnail_url,media_url=excluded.media_url,permalink=excluded.permalink,published_at=excluded.published_at,updated_at=CURRENT_TIMESTAMP",
+                (post_id, account_id, item.get("caption", ""), item.get("media_type", ""), item.get("thumbnail_url", ""), item.get("media_url", ""), item.get("permalink", ""), item.get("timestamp", "")),
+            )
+        rows, _ = db(
+            "SELECT post_id,caption,media_type,thumbnail_url,media_url,permalink,published_at,enabled FROM post_controls WHERE account_id=? ORDER BY published_at DESC LIMIT 50",
+            (account_id,), True,
+        )
+        return {"username": account.get("username", ""), "posts": [
+            {"post_id": r[0], "caption": r[1] or "", "media_type": r[2] or "POST", "thumbnail_url": r[3] or "", "media_url": r[4] or "", "permalink": r[5] or "", "published_at": r[6] or "", "enabled": bool(r[7])}
+            for r in rows
+        ]}
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        detail = "Instagram API rejected the request. Check that the connected token has permission to read account media."
+        try:
+            detail = exc.response.json().get("error", {}).get("message", detail)
+        except Exception:
+            pass
+        raise HTTPException(502, detail)
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach Instagram. Please try again.")
+
+
+@app.post("/api/posts/{post_id}/toggle")
+async def toggle_post(post_id: str, request: Request, _: bool = Depends(require_admin)):
+    if not post_id or len(post_id) > 100:
+        raise HTTPException(400, "Invalid post ID")
+    body = await request.json()
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(400, "enabled must be true or false")
+    _, count = db("UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE post_id=?", (1 if enabled else 0, post_id))
+    if count == 0:
+        raise HTTPException(404, "Post not found. Refresh the post list and try again.")
+    return {"ok": True, "post_id": post_id, "enabled": enabled}
+
+
+@app.post("/api/posts/bulk")
+async def bulk_posts(request: Request, _: bool = Depends(require_admin)):
+    body = await request.json()
+    enabled = body.get("enabled")
+    if not isinstance(enabled, bool):
+        raise HTTPException(400, "enabled must be true or false")
+    db("UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP", (1 if enabled else 0,))
+    return {"ok": True, "enabled": enabled}
 
 
 @app.get("/connect")
