@@ -213,6 +213,14 @@ def dashboard(request: Request, _: bool = Depends(require_admin)):
     notice_text = {"saved":"Changes saved successfully.", "toggled":"Setting updated.", "added":"Campaign added.",
                    "deleted":"Campaign deleted.", "invalid":"Please complete all required fields.",
                    "duplicate":"That keyword is already in use.", "not_found":"Campaign not found."}.get(request.query_params.get("notice", ""), "")
+    denominator = max(total, 1)
+    analytics_items = [("Comments tracked", total, "#9b8cff"), ("DMs sent", sent, "#67d8e8"),
+                       ("Public replies", public_sent, "#5ce0a0"), ("Failed actions", failed, "#ff7189")]
+    analytics_rows = "".join(
+        f'<div class="metric-row"><div class="metric-top"><span>{label}</span><b>{value:,}</b></div>'
+        f'<div class="metric-track"><span style="--metric:{min(100, round(value / denominator * 100))}%;--metric-color:{color}"></span></div></div>'
+        for label, value, color in analytics_items
+    )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mokivo Space · Control Center</title>
 <style>
 :root{{--bg:#080912;--panel:#111322;--panel2:#171a2d;--ink:#f4f4ff;--muted:#9296b1;--line:#272a42;--purple:#8b7cff;--cyan:#64d9e8;--green:#5ce0a0;--red:#ff7189;--shadow:0 18px 55px #0005}}
@@ -254,7 +262,7 @@ label{{display:block;font-size:12px;font-weight:750;margin:13px 0 6px;color:#c7c
 button.primary,button.secondary,button.danger{{border:1px solid transparent;border-radius:10px;padding:10px 14px;font-size:12px;font-weight:850;transition:transform .18s,filter .18s,box-shadow .18s}}button.primary{{background:linear-gradient(120deg,#8978ff,#6250dc);color:white;box-shadow:0 6px 18px #6e5ce544}}button.secondary{{background:#24283e;color:#d9dbef;border-color:#363b57}}button.danger{{background:#3a202d;color:#ff9bab;border-color:#633044}}button.primary:hover,button.secondary:hover,button.danger:hover{{transform:translateY(-2px);filter:brightness(1.12)}}button.primary:active,button.secondary:active,button.danger:active{{transform:scale(.98)}}
 .actions{{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}}.pill{{font-size:10px;padding:5px 9px;border-radius:20px;font-weight:850;letter-spacing:.5px}}.pill.on{{background:#123b31;color:#72e5b0;border:1px solid #23644e}}.pill.off{{background:#282b3b;color:#a3a6bd;border:1px solid #393d53}}
 .campaign-grid{{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}}.campaign{{margin:0;transition:transform .22s,border-color .22s}}.campaign:hover{{transform:translateY(-3px);border-color:#6559a8}}
-.post-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}}.post-card{{min-width:0;overflow:hidden;padding:0;transition:transform .2s,border-color .2s}}.post-card:hover{{transform:translateY(-3px);border-color:#7665ff88}}.post-cover{{width:100%;aspect-ratio:4/5;display:block;object-fit:cover;background:linear-gradient(145deg,#29234d,#142d3b)}}.post-cover-wrap{{position:relative;background:#15182a}}.post-type{{position:absolute;left:9px;top:9px;background:#080912d9;border:1px solid #ffffff30;border-radius:20px;padding:4px 8px;font-size:9px;font-weight:850;letter-spacing:.5px}}.post-body{{padding:12px}}.post-caption{{font-size:11px;color:#c8cbe0;line-height:1.45;min-height:32px;overflow-wrap:anywhere}}.post-meta{{font-size:10px;color:var(--muted);margin:8px 0}}.post-controls{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}}.post-open{{color:#bdb4ff;text-decoration:none;font-size:11px;font-weight:800}}.post-open:hover{{text-decoration:underline}}.post-state{{font-size:10px;font-weight:850}}.post-state.on{{color:var(--green)}}.post-state.off{{color:#ff9bab}}@media(max-width:850px){{.post-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:430px){{.post-grid{{gap:8px}}.post-body{{padding:10px}}.post-cover{{aspect-ratio:3/4}}}}.mode{{display:flex;gap:16px;flex-wrap:wrap;margin:13px 0}}.mode label{{display:flex;align-items:center;gap:8px;margin:0}}.mode input{{width:auto;margin:0;accent-color:var(--purple)}}
+.post-grid{{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}}.post-card{{min-width:0;overflow:hidden;padding:0;transition:transform .2s,border-color .2s}}.post-card:hover{{transform:translateY(-3px);border-color:#7665ff88}}.post-cover{{width:100%;aspect-ratio:4/5;display:block;object-fit:cover;background:linear-gradient(145deg,#29234d,#142d3b)}}.post-cover-wrap{{position:relative;background:#15182a}}.post-type{{position:absolute;left:9px;top:9px;background:#080912d9;border:1px solid #ffffff30;border-radius:20px;padding:4px 8px;font-size:9px;font-weight:850;letter-spacing:.5px}}.post-body{{padding:12px}}.post-caption{{font-size:11px;color:#c8cbe0;line-height:1.45;min-height:32px;overflow-wrap:anywhere}}.post-meta{{font-size:10px;color:var(--muted);margin:8px 0}}.post-controls{{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:10px}}.post-open{{color:#bdb4ff;text-decoration:none;font-size:11px;font-weight:800}}.post-open:hover{{text-decoration:underline}}.post-state{{font-size:10px;font-weight:850}}.loading-pulse{{animation:status-pulse 1.4s ease-in-out infinite}}.post-state.on{{color:var(--green)}}.post-state.off{{color:#ff9bab}}@media(max-width:850px){{.post-grid{{grid-template-columns:repeat(2,minmax(0,1fr))}}}}@media(max-width:430px){{.post-grid{{gap:8px}}.post-body{{padding:10px}}.post-cover{{aspect-ratio:3/4}}}}.mode{{display:flex;gap:16px;flex-wrap:wrap;margin:13px 0}}.mode label{{display:flex;align-items:center;gap:8px;margin:0}}.mode input{{width:auto;margin:0;accent-color:var(--purple)}}
 .table-wrap{{overflow:auto;padding:0}}table{{border-collapse:collapse;width:100%;min-width:650px;font-size:11px}}th,td{{padding:12px;text-align:left;border-bottom:1px solid #292d43;vertical-align:top;overflow-wrap:anywhere}}th{{background:#191c30;color:#a7abc4;position:sticky;top:0}}td{{color:#d2d4e8}}
 .notice{{background:#12382f;color:#91f0c2;border:1px solid #28694f;padding:11px 14px;border-radius:12px;margin-bottom:13px;font-weight:750;animation:fade-up .25s both;box-shadow:0 8px 25px #0002}}
 details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
@@ -263,6 +271,123 @@ details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
 @keyframes status-pulse{{0%{{box-shadow:0 0 0 0 #5ce0a088}}70%{{box-shadow:0 0 0 7px #5ce0a000}}100%{{box-shadow:0 0 0 0 #5ce0a000}}}}
 @keyframes logo-pulse{{0%,100%{{transform:scale(1);opacity:.55}}50%{{transform:scale(1.08);opacity:.15}}}}
 @keyframes orbit{{to{{transform:rotate(360deg)}}}}@keyframes float{{0%,100%{{transform:translateY(0) rotate(0)}}50%{{transform:translateY(-9px) rotate(12deg)}}}}
+
+/* Mokivo motion layer: cinematic feel with compositor-friendly transforms */
+body:after{{content:"";position:fixed;z-index:-1;pointer-events:none;width:62vw;height:62vw;max-width:760px;max-height:760px;left:-22vw;top:24vh;border-radius:50%;background:radial-gradient(circle,#715cff30 0%,#3d4fd01a 38%,transparent 70%);animation:nebula-drift 24s ease-in-out infinite alternate}}
+.shell:after{{content:"";position:fixed;z-index:-1;pointer-events:none;width:48vw;height:48vw;max-width:620px;max-height:620px;right:-18vw;bottom:-15vh;border-radius:50%;background:radial-gradient(circle,#28c9d52b 0%,#3c5a9e15 42%,transparent 70%);animation:nebula-drift 29s ease-in-out infinite alternate-reverse}}
+.hero{{background-size:220% 220%;animation:fade-up .65s .06s both,hero-flow 13s ease-in-out infinite alternate;box-shadow:0 20px 65px #352a8a35,0 0 34px #7765ff12}}
+.hero:before{{width:390px;height:390px;border-color:#ffffff30;box-shadow:0 0 0 30px #ffffff0b,0 0 0 65px #ffffff08,0 0 0 105px #ffffff05;animation:orbit 28s linear infinite,ring-breathe 5s ease-in-out infinite}}
+.hero:after{{text-shadow:0 0 18px #fff9,0 0 38px #a99cff;animation:float 4.5s ease-in-out infinite,star-glow 3s ease-in-out infinite}}
+.logo{{animation:logo-hover 5s ease-in-out infinite;box-shadow:0 8px 35px #7765ff66,0 0 24px #7765ff35}}
+.status{{box-shadow:0 0 24px #5ce0a00c;transition:box-shadow .3s}}
+.status:hover{{box-shadow:0 0 25px #5ce0a02b}}
+.nav{{position:relative;overflow:hidden}}
+.nav:before{{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 20%,#ffffff0c 48%,transparent 76%);transform:translateX(-120%);transition:transform .55s ease}}
+.nav:hover:before{{transform:translateX(120%)}}
+.nav.active{{box-shadow:inset 3px 0 0 #9a8cff,0 0 22px #7665ff13}}
+.stat,.card{{background:linear-gradient(145deg,#191b31f2,#101322f2 58%,#17172bf2)}}
+.stat{{animation:fade-up .65s both}}
+.stat:nth-child(2){{animation-delay:.07s}}.stat:nth-child(3){{animation-delay:.14s}}.stat:nth-child(4){{animation-delay:.21s}}
+.stat-value{{background:linear-gradient(100deg,#fff 20%,#c8c0ff 48%,#8de9f2 70%,#fff 90%);background-size:220% auto;background-clip:text;-webkit-background-clip:text;color:transparent;animation:number-shine 7s linear infinite}}
+.card{{transition:transform .28s cubic-bezier(.2,.8,.2,1),border-color .28s,box-shadow .28s}}
+.card:hover{{border-color:#6559a877;box-shadow:0 15px 42px #0005,0 0 25px #7665ff0c}}
+.section.active{{animation:section-in .42s cubic-bezier(.2,.8,.2,1) both}}
+.section.active .card,.section.active .campaign{{animation:card-rise .48s cubic-bezier(.2,.8,.2,1) both}}
+.section.active .card:nth-of-type(2),.section.active .campaign:nth-child(2){{animation-delay:.06s}}
+.section.active .card:nth-of-type(3),.section.active .campaign:nth-child(3){{animation-delay:.12s}}
+button.primary,button.secondary,button.danger{{position:relative;overflow:hidden}}
+button.primary:before,button.secondary:before,button.danger:before{{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,#ffffff24 50%,transparent 75%);transform:translateX(-130%);transition:transform .6s ease}}
+button.primary:hover:before,button.secondary:hover:before,button.danger:hover:before{{transform:translateX(130%)}}
+button.primary:hover{{box-shadow:0 8px 26px #6e5ce577}}
+.switch{{position:relative}}
+.switch.on{{box-shadow:0 0 0 4px #8b7cff16,0 0 20px #8b7cff35}}
+.pill.on{{box-shadow:0 0 14px #5ce0a018}}
+.table-wrap{{border-color:#343851}}
+tbody tr{{transition:background .2s,transform .2s}}
+tbody tr:hover{{background:#ffffff08}}
+.notice{{box-shadow:0 8px 25px #0002,0 0 22px #5ce0a012}}
+@keyframes nebula-drift{{0%{{transform:translate3d(0,0,0) scale(1)}}100%{{transform:translate3d(9vw,-7vh,0) scale(1.16)}}}}
+@keyframes hero-flow{{0%{{background-position:0% 50%}}100%{{background-position:100% 50%}}}}
+@keyframes ring-breathe{{0%,100%{{opacity:.55;scale:1}}50%{{opacity:1;scale:1.035}}}}
+@keyframes star-glow{{0%,100%{{opacity:.48}}50%{{opacity:.95}}}}
+@keyframes logo-hover{{0%,100%{{transform:translateY(0) rotate(0)}}50%{{transform:translateY(-3px) rotate(2deg)}}}}
+@keyframes card-sheen{{0%{{background-position:0% 50%}}100%{{background-position:100% 50%}}}}
+@keyframes number-shine{{0%{{background-position:100% center}}100%{{background-position:-120% center}}}}
+@keyframes card-rise{{from{{opacity:0;transform:translateY(15px) scale(.985)}}to{{opacity:1;transform:translateY(0) scale(1)}}}}
+
+
+/* Full-dashboard motion polish: transforms/opacity only for continuous motion. */
+body{{background-image:radial-gradient(ellipse at 8% 8%,#604bd52b 0,transparent 34%),radial-gradient(ellipse at 92% 28%,#18b6c52a 0,transparent 30%),linear-gradient(145deg,#080912,#0b1020 55%,#080912)}}
+body:before{{opacity:.20;background-size:46px 46px}}
+.shell{{isolation:isolate}}
+header{{position:relative}}
+.logo{{animation:logo-hover 5.5s ease-in-out infinite}}
+.hero{{background-image:linear-gradient(115deg,#211c48 0%,#40358e 48%,#176071 100%);background-size:220% 220%;animation:fade-up .65s .06s both,hero-flow 16s ease-in-out infinite alternate;box-shadow:0 20px 65px #352a8a35,0 0 34px #7765ff12}}
+.hero:before{{width:390px;height:390px;border-color:#ffffff30;box-shadow:0 0 0 30px #ffffff0b,0 0 0 65px #ffffff08,0 0 0 105px #ffffff05;animation:orbit 34s linear infinite,ring-breathe 7s ease-in-out infinite}}
+.hero:after{{text-shadow:0 0 18px #fff9,0 0 38px #a99cff;animation:float 5.5s ease-in-out infinite,star-glow 4s ease-in-out infinite}}
+.nav{{position:relative;overflow:hidden;isolation:isolate}}
+.nav:before{{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(105deg,transparent 20%,#ffffff12 48%,transparent 76%);transform:translateX(-130%);transition:transform .65s ease}}
+.nav:hover:before{{transform:translateX(130%)}}
+.nav.active{{box-shadow:inset 3px 0 0 #9a8cff,0 0 22px #7665ff18}}
+.stat,.card{{background:linear-gradient(145deg,#191b31f2,#101322f2 58%,#17172bf2)}}
+.stat{{animation:card-rise .62s cubic-bezier(.2,.8,.2,1) both}}
+.stat:nth-child(2){{animation-delay:.08s}}.stat:nth-child(3){{animation-delay:.16s}}.stat:nth-child(4){{animation-delay:.24s}}
+.stat-value{{background:linear-gradient(100deg,#fff 20%,#c8c0ff 48%,#8de9f2 70%,#fff 90%);background-size:220% auto;background-clip:text;-webkit-background-clip:text;color:transparent;animation:number-shine 8s linear infinite}}
+.card{{transition:transform .28s cubic-bezier(.2,.8,.2,1),border-color .28s,box-shadow .28s}}
+.card:hover{{border-color:#6559a877;box-shadow:0 15px 42px #0005,0 0 25px #7665ff0c}}
+.section.active{{animation:section-in .42s cubic-bezier(.2,.8,.2,1) both}}
+.section.active>.card,.section.active .card,.section.active .campaign{{animation:card-rise .5s cubic-bezier(.2,.8,.2,1) both}}
+.section.active .card:nth-of-type(2),.section.active .campaign:nth-child(2){{animation-delay:.07s}}
+.section.active .card:nth-of-type(3),.section.active .campaign:nth-child(3){{animation-delay:.14s}}
+button.primary,button.secondary,button.danger{{position:relative;overflow:hidden}}
+button.primary:before,button.secondary:before,button.danger:before{{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 25%,#ffffff24 50%,transparent 75%);transform:translateX(-130%);transition:transform .65s ease;pointer-events:none}}
+button.primary:hover:before,button.secondary:hover:before,button.danger:hover:before{{transform:translateX(130%)}}
+button.primary:hover{{box-shadow:0 8px 26px #6e5ce577}}
+.switch{{position:relative}}
+.switch.on{{box-shadow:0 0 0 4px #8b7cff16,0 0 20px #8b7cff35}}
+.switch:after{{will-change:transform}}
+.pill.on{{box-shadow:0 0 14px #5ce0a018}}
+input,textarea{{transition:border-color .22s,box-shadow .22s,background .22s}}
+input:focus,textarea:focus{{background:#11152a}}
+.table-wrap{{border-color:#343851}}
+tbody tr{{transition:background .2s}}
+tbody tr:hover{{background:#ffffff08}}
+.notice{{box-shadow:0 8px 25px #0002,0 0 22px #5ce0a012}}
+.post-card{{animation:card-rise .52s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i,0)*45ms)}}
+.post-cover-wrap{{overflow:hidden}}
+.post-cover{{transition:transform .7s cubic-bezier(.2,.8,.2,1),filter .7s}}
+.post-card:hover .post-cover{{transform:scale(1.055);filter:saturate(1.12)}}
+.post-cover-wrap:after{{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 20%,#ffffff13 48%,transparent 76%);transform:translateX(-130%);transition:transform .85s ease}}
+.post-card:hover .post-cover-wrap:after{{transform:translateX(130%)}}
+.post-state{{transition:color .2s}}
+.post-toggle{{transition:box-shadow .25s,background .25s}}
+.post-toggle:active:after{{transform:scale(.88)}}
+.post-open{{display:inline-block;margin-top:8px;transition:transform .2s,color .2s}}
+.post-open:hover{{transform:translateX(3px);color:#fff}}
+@keyframes nebula-drift{{0%{{transform:translate3d(0,0,0) scale(1)}}100%{{transform:translate3d(5vw,-4vh,0) scale(1.08)}}}}
+@keyframes hero-flow{{0%{{background-position:0% 50%}}100%{{background-position:100% 50%}}}}
+@keyframes ring-breathe{{0%,100%{{opacity:.55;scale:1}}50%{{opacity:1;scale:1.035}}}}
+@keyframes star-glow{{0%,100%{{opacity:.48}}50%{{opacity:.95}}}}
+@keyframes logo-hover{{0%,100%{{transform:translateY(0) rotate(0)}}50%{{transform:translateY(-3px) rotate(2deg)}}}}
+@keyframes number-shine{{0%{{background-position:100% center}}100%{{background-position:-120% center}}}}
+@keyframes card-rise{{from{{opacity:0;transform:translateY(15px) scale(.985)}}to{{opacity:1;transform:translateY(0) scale(1)}}}}
+
+@media(hover:none){{.card:hover,.post-card:hover{{transform:none}}.post-card:hover .post-cover{{transform:none;filter:none}}}}
+@media(prefers-reduced-motion:reduce){{body:before,body:after,.shell:after,.hero,.hero:before,.hero:after,.logo,.stat-value{{animation:none!important}}}}
+
+
+.analytics-card{{overflow:hidden;position:relative}}
+.analytics-heading{{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}}
+.eyebrow{{color:#a99cff;font-size:9px;letter-spacing:1.7px;font-weight:900}}
+.live-chip{{font-size:9px;font-weight:900;letter-spacing:.7px;color:#80e9bd;border:1px solid #3b8c6d66;background:#143a303d;border-radius:30px;padding:6px 9px;white-space:nowrap}}
+.metric-list{{display:grid;gap:17px}}
+.metric-top{{display:flex;justify-content:space-between;gap:12px;color:#dfe0f5;font-size:12px;margin-bottom:7px}}
+.metric-top b{{font-variant-numeric:tabular-nums;color:#fff}}
+.metric-track{{height:8px;border-radius:20px;background:#252941;overflow:hidden;box-shadow:inset 0 1px 3px #0008}}
+.metric-track span{{display:block;width:var(--metric);height:100%;border-radius:inherit;background:linear-gradient(90deg,var(--metric-color),#ffffffaa);box-shadow:0 0 15px color-mix(in srgb,var(--metric-color),transparent 55%);transform-origin:left;animation:metric-fill 1s cubic-bezier(.2,.8,.2,1) both}}
+.analytics-note{{margin:18px 0 0;line-height:1.6}}
+@keyframes metric-fill{{from{{transform:scaleX(.02);opacity:.4}}to{{transform:scaleX(1);opacity:1}}}}
+
 @media(max-width:850px){{.shell{{padding:18px 13px 42px}}.layout{{grid-template-columns:1fr;gap:12px}}aside{{position:sticky;top:0;z-index:5;display:flex;overflow-x:auto;gap:4px;padding:6px;background:#101322f2;scrollbar-width:none}}aside::-webkit-scrollbar{{display:none}}.nav{{flex:0 0 auto;white-space:nowrap;width:auto;padding:9px 11px;margin:0;font-size:12px}}.nav:hover{{transform:none}}.nav span{{width:22px;height:22px}}.hero{{padding:23px 20px}}.stats{{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}}.campaign-grid{{grid-template-columns:1fr}}}}
 @media(max-width:430px){{.shell{{padding:14px 10px 35px}}header{{margin-bottom:16px}}.logo{{width:42px;height:42px}}h1{{font-size:18px}}.status{{padding:8px 10px;font-size:10px}}.hero{{border-radius:19px;padding:20px 17px}}.stat{{padding:13px}}.stat-value{{font-size:25px}}.card{{padding:15px}}.section-head{{align-items:center}}}}
 @media(prefers-reduced-motion:reduce){{*,*:before,*:after{{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}}}
@@ -276,7 +401,7 @@ details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
 <section id="campaigns" class="section"><div class="section-head"><h2>Keyword campaigns</h2><span class="hint">{len(campaigns)} configured</span></div><div class="campaign-grid">{cards or '<div class="card">No campaigns yet.</div>'}</div><details class="card" style="margin-top:12px"><summary style="font-weight:800;cursor:pointer">＋ Add a campaign</summary><form method="post" action="/campaign/add"><label>Keyword<input name="keyword" maxlength="40" placeholder="e.g. DETAILS" required></label><label>DM message<textarea name="message" required placeholder="Write the message..."></textarea></label><button class="primary">Create campaign</button></form></details></section>
 <section id="posts" class="section"><div class="section-head"><div><h2>Post manager</h2><span class="hint">Choose which posts can trigger automation.</span></div><div class="actions" style="margin:0"><button class="secondary" id="posts-refresh" type="button">↻ Refresh posts</button></div></div><div class="card"><div class="row"><div><div class="row-title">Post automation controls</div><div class="row-desc">Turn off individual reels or posts without affecting the rest of your account.</div></div><div class="actions" style="margin:0"><button class="secondary" id="posts-enable-all" type="button">Enable all</button><button class="secondary" id="posts-disable-all" type="button">Disable all</button></div></div></div><div id="posts-status" class="hint" role="status">Loading your recent Instagram posts…</div><div id="posts-grid" class="post-grid"></div><div class="hint" style="margin-top:10px">Showing up to 50 recent posts. Reel/video covers use Instagram's thumbnail when available.</div></section>
 <section id="public" class="section"><div class="section-head"><h2>Public replies</h2><span class="hint">Optional feature</span></div><div class="card"><div class="row"><div><div class="row-title">Enable public replies</div><div class="row-desc">Independent of DM automation. Meta permissions and reply limits apply.</div></div><form class="switch-form" method="post" action="/settings/public"><button class="switch {'on' if public else ''}" aria-label="Toggle public replies"></button></form></div><form method="post" action="/settings/public-message"><label>Public reply text<textarea name="public_reply_message" required>{html.escape(public_message)}</textarea></label><button class="primary">Save public reply</button></form></div></section>
-<section id="analytics" class="section"><div class="section-head"><h2>Analytics</h2><span class="hint">Lifetime bot activity</span></div><div class="card"><b>What these numbers mean</b><p class="hint">Counts come from webhook comments recorded by Mokivo Space: comments tracked, successful DMs, successful public replies and failed actions. Post views, reach, likes and follower growth need a separate Instagram Insights API integration; this bot does not currently collect them.</p></div></section>
+<section id="analytics" class="section"><div class="section-head"><h2>Analytics</h2><span class="hint">Lifetime bot activity</span></div><div class="card analytics-card"><div class="analytics-heading"><div><small class="eyebrow">PERFORMANCE SNAPSHOT</small><h3>Automation breakdown</h3></div><span class="live-chip">● BOT TOTALS</span></div><div class="metric-list">{analytics_rows}</div><p class="hint analytics-note">Bars show each count as a share of comments tracked, not a timeline. Post views, reach, likes and follower growth need a separate Instagram Insights API integration; this bot does not currently collect them.</p></div></section>
 <section id="activity" class="section"><div class="section-head"><h2>Activity logs</h2><span class="hint">Latest 100 comments · UTC</span></div><div class="card table-wrap"><table><thead><tr><th>Time</th><th>Account</th><th>Comment</th><th>DM result</th><th>Public result</th></tr></thead><tbody>{log_rows or '<tr><td colspan="5">No activity yet.</td></tr>'}</tbody></table></div></section>
 </main></div></div>
 <script>
@@ -288,12 +413,12 @@ details summary{{color:#d9d7ff}}details[open] summary{{margin-bottom:10px}}
  const postsGrid=document.getElementById('posts-grid'),postsStatus=document.getElementById('posts-status');
  const escHtml=v=>String(v??'').replace(/[&<>\"']/g,c=>({{'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;',"'":'&#39;'}}[c]));
  async function postAction(path,body){{const r=await fetch(path,{{method:'POST',headers:{{'Content-Type':'application/json'}},body:JSON.stringify(body||{{}})}});if(!r.ok){{let msg='Request failed';try{{msg=(await r.json()).detail||msg}}catch(e){{}}throw new Error(msg)}}return r.json()}}
- async function loadPosts(force=false){{if(postBusy)return;postBusy=true;postsStatus.textContent='Loading your Instagram posts…';if(force)postsGrid.innerHTML='';try{{const r=await fetch('/api/posts',{{cache:'no-store'}});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not load posts');const items=data.posts||[];postsGrid.innerHTML=items.map(p=>{{const cover=p.thumbnail_url||p.media_url||'';const caption=(p.caption||'No caption').trim();const date=p.published_at?new Date(p.published_at).toLocaleDateString():'';const type=(p.media_type||'POST')==='VIDEO'?'REEL / VIDEO':(p.media_type||'POST');return `<article class="card post-card"><div class="post-cover-wrap">${{cover?`<img class="post-cover" src="${{escHtml(cover)}}" alt="Instagram post cover" loading="lazy" onerror="this.style.display='none'">`:`<div class="post-cover" style="display:grid;place-items:center;color:#a99cff">MOKIVO</div>`}}<span class="post-type">${{escHtml(type)}}</span></div><div class="post-body"><div class="post-caption">${{escHtml(caption.slice(0,105))}}${{caption.length>105?'…':''}}</div><div class="post-meta">${{escHtml(date)}} · ID ${{escHtml(String(p.post_id).slice(-7))}}</div><div class="post-controls"><span class="post-state ${{p.enabled?'on':'off'}}">${{p.enabled?'AUTOMATION ON':'AUTOMATION OFF'}}</span><button type="button" class="switch ${{p.enabled?'on':''}} post-toggle" data-id="${{escHtml(p.post_id)}}" data-enabled="${{p.enabled?'1':'0'}}" aria-label="Toggle automation for post"></button></div>${{p.permalink?`<a class="post-open" href="${{escHtml(p.permalink)}}" target="_blank" rel="noopener">Open on Instagram ↗</a>`:''}}</div></article>`}}).join('');postsStatus.textContent=items.length?`Showing ${{items.length}} recent posts for @${{data.username||'your account'}}.`:'No posts were returned by Instagram.';postsLoaded=true}}catch(e){{postsStatus.textContent='Could not load posts: '+e.message+' — check Instagram API permissions and try refresh.';postsLoaded=false}}finally{{postBusy=false}}}}
+ async function loadPosts(force=false){{if(postBusy)return;postBusy=true;postsStatus.textContent='Loading your Instagram posts…';postsStatus.classList.add('loading-pulse');if(force)postsGrid.innerHTML='';try{{const r=await fetch('/api/posts',{{cache:'no-store'}});const data=await r.json();if(!r.ok)throw new Error(data.detail||'Could not load posts');const items=data.posts||[];postsGrid.innerHTML=items.map((p,i)=>{{const cover=p.thumbnail_url||p.media_url||'';const caption=(p.caption||'No caption').trim();const date=p.published_at?new Date(p.published_at).toLocaleDateString():'';const type=(p.media_type||'POST')==='VIDEO'?'REEL / VIDEO':(p.media_type||'POST');return `<article class="card post-card" style="--i:${{i}}"><div class="post-cover-wrap">${{cover?`<img class="post-cover" src="${{escHtml(cover)}}" alt="Instagram post cover" loading="lazy" onerror="this.style.display='none'">`:`<div class="post-cover" style="display:grid;place-items:center;color:#a99cff">MOKIVO</div>`}}<span class="post-type">${{escHtml(type)}}</span></div><div class="post-body"><div class="post-caption">${{escHtml(caption.slice(0,105))}}${{caption.length>105?'…':''}}</div><div class="post-meta">${{escHtml(date)}} · ID ${{escHtml(String(p.post_id).slice(-7))}}</div><div class="post-controls"><span class="post-state ${{p.enabled?'on':'off'}}">${{p.enabled?'AUTOMATION ON':'AUTOMATION OFF'}}</span><button type="button" class="switch ${{p.enabled?'on':''}} post-toggle" data-id="${{escHtml(p.post_id)}}" data-enabled="${{p.enabled?'1':'0'}}" aria-label="Toggle automation for post"></button></div>${{p.permalink?`<a class="post-open" href="${{escHtml(p.permalink)}}" target="_blank" rel="noopener">Open on Instagram ↗</a>`:''}}</div></article>`}}).join('');postsStatus.classList.remove('loading-pulse');postsStatus.textContent=items.length?`Showing ${{items.length}} recent posts for @${{data.username||'your account'}}.`:'No posts were returned by Instagram.';postsLoaded=true}}catch(e){{postsStatus.classList.remove('loading-pulse');postsStatus.textContent='Could not load posts: '+e.message+' — check Instagram API permissions and try refresh.';postsLoaded=false}}finally{{postBusy=false}}}}
  postsGrid.addEventListener('click',async e=>{{const b=e.target.closest('.post-toggle');if(!b)return;const old=b.dataset.enabled==='1',id=b.dataset.id;b.disabled=true;try{{await postAction('/api/posts/'+encodeURIComponent(id)+'/toggle',{{enabled:!old}});await loadPosts(true)}}catch(err){{postsStatus.textContent='Could not save this post: '+err.message}}finally{{b.disabled=false}}}});
  document.getElementById('posts-refresh').addEventListener('click',()=>loadPosts(true));
  document.getElementById('posts-enable-all').addEventListener('click',async()=>{{try{{await postAction('/api/posts/bulk',{{enabled:true}});await loadPosts(true)}}catch(e){{postsStatus.textContent=e.message}}}});
  document.getElementById('posts-disable-all').addEventListener('click',async()=>{{if(!confirm('Disable automation on all posts?'))return;try{{await postAction('/api/posts/bulk',{{enabled:false}});await loadPosts(true)}}catch(e){{postsStatus.textContent=e.message}}}});
- let saved='overview';try{{saved=sessionStorage.getItem('mokivo-tab')||'overview'}}catch(e){{}}activate(saved);
+ let saved='overview';try{{saved=sessionStorage.getItem('mokivo-tab')||'overview'}}catch(e){{}}activate(saved);if(saved==='posts')loadPosts();
  document.querySelectorAll('.stat-value').forEach(el=>{{const target=Number(el.textContent.trim());if(!Number.isFinite(target)||target<=0)return;const duration=650,start=performance.now();const tick=now=>{{const p=Math.min(1,(now-start)/duration);el.textContent=Math.round(target*(1-Math.pow(1-p,3))).toLocaleString();if(p<1)requestAnimationFrame(tick)}};el.textContent='0';requestAnimationFrame(tick)}});
  document.querySelectorAll('form').forEach(f=>f.addEventListener('submit',e=>{{const b=e.submitter;if(b&&b.name==='action'&&b.value==='delete'&&!confirm('Delete this campaign?'))e.preventDefault();}}));
  const notice=document.querySelector('.notice');if(notice){{notice.setAttribute('role','status');setTimeout(()=>{{notice.style.transition='opacity .3s,transform .3s';notice.style.opacity='0';notice.style.transform='translateY(-5px)';setTimeout(()=>notice.remove(),320)}},3200)}}
