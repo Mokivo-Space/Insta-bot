@@ -1,5 +1,5 @@
 """Mokivo Automation Engine: background account monitoring and approval queue."""
-import json, os, time
+import json, os, time, re
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse
@@ -29,6 +29,42 @@ def install_automation_engine(app, db, require_admin):
     db("CREATE TABLE IF NOT EXISTS mokivo_automation_decisions (id " + pk + " PRIMARY KEY, title TEXT NOT NULL, detail TEXT NOT NULL, priority TEXT DEFAULT 'normal', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
     db("CREATE TABLE IF NOT EXISTS mokivo_automation_approvals (id " + pk + " PRIMARY KEY, action TEXT NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL, status TEXT DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
     db("INSERT INTO mokivo_automation_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", ("enabled", "1"))
+    db("CREATE TABLE IF NOT EXISTS mokivo_reel_patterns (media_id TEXT PRIMARY KEY, source TEXT NOT NULL, account TEXT, caption TEXT, hook_line TEXT, hook_type TEXT, cta TEXT, hashtags TEXT, metrics TEXT, observed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+
+    def caption_signals(caption):
+        raw = str(caption or "").strip()
+        lines = [line.strip() for line in raw.splitlines() if line.strip()]
+        hook = (lines[0] if lines else raw)[:220]
+        low = hook.lower()
+        if "?" in hook or re.search(r"\b(why|what|how|क्या|क्यों|कैसे|कौन)\b", low):
+            hook_type = "question"
+        elif re.match(r"^(\d+|top \d+|[0-9]+ ways)", low):
+            hook_type = "numbered-list"
+        elif re.search(r"\b(secret|truth|nobody|wait|देखो|सुनो|सच|राज़|पता)\b", low):
+            hook_type = "curiosity"
+        elif re.search(r"\b(stop|mistake|problem|गलती|समस्या|मत करो|बंद)\b", low):
+            hook_type = "problem-warning"
+        elif re.search(r"\b(when|once|story|एक दिन|जब|मेरे साथ)\b", low):
+            hook_type = "story"
+        else:
+            hook_type = "statement" if hook else "unknown"
+        full = raw.lower()
+        cta = next((name for name, pattern in [
+            ("comment", r"\b(comment|नीचे लिख|कमेंट)\b"),
+            ("direct-message", r"\b(dm me|message me|inbox|dm करो|मैसेज)\b"),
+            ("follow", r"\b(follow|फॉलो)\b"),
+            ("save", r"\b(save this|save it|सेव)\b"),
+            ("share", r"\b(share|शेयर)\b"),
+        ] if re.search(pattern, full)), "none-detected")
+        hashtags = re.findall(r"#[\w]+", raw, flags=re.UNICODE)[:12]
+        return {"hook_line": hook, "hook_type": hook_type, "cta": cta, "hashtags": hashtags}
+
+    def store_pattern(media_id, source, account, caption, metrics):
+        if not media_id:
+            return
+        signals = caption_signals(caption)
+        db("INSERT INTO mokivo_reel_patterns(media_id,source,account,caption,hook_line,hook_type,cta,hashtags,metrics,observed_at) VALUES(?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(media_id) DO UPDATE SET source=excluded.source,account=excluded.account,caption=excluded.caption,hook_line=excluded.hook_line,hook_type=excluded.hook_type,cta=excluded.cta,hashtags=excluded.hashtags,metrics=excluded.metrics,observed_at=CURRENT_TIMESTAMP",
+           (str(media_id), source, str(account or "")[:100], str(caption or "")[:2000], signals["hook_line"], signals["hook_type"], signals["cta"], json.dumps(signals["hashtags"], ensure_ascii=False), json.dumps(metrics or {}, ensure_ascii=False)))
 
     def get_setting(name, default=""):
         rows, _ = db("SELECT value FROM mokivo_automation_settings WHERE name=?", (name,), True)
@@ -75,6 +111,7 @@ def install_automation_engine(app, db, require_admin):
                     except Exception as exc:
                         metrics["_insight_note"] = str(exc)[:180]
                     try:
+                        store_pattern(item.get("id"), "own", account.get("username", ""), item.get("caption", ""), metrics)
                         db("INSERT INTO ai_reel_memory(media_id,account_id,caption,media_type,permalink,published_at,metrics,synced_at) VALUES(?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(media_id) DO UPDATE SET account_id=excluded.account_id,caption=excluded.caption,media_type=excluded.media_type,permalink=excluded.permalink,published_at=excluded.published_at,metrics=excluded.metrics,synced_at=CURRENT_TIMESTAMP", (str(item.get("id")),account_id,item.get("caption", ""),item.get("media_product_type") or item.get("media_type", ""),item.get("permalink", ""),item.get("timestamp", ""),json.dumps(metrics)))
                         saved += 1
                     except Exception as exc:
@@ -93,6 +130,8 @@ def install_automation_engine(app, db, require_admin):
                             posts=[]
                             for p in (profile.get("media") or {}).get("data",[]):
                                 posts.append({"id":p.get("id"),"caption":p.get("caption", ""),"type":p.get("media_product_type") or p.get("media_type", ""),"timestamp":p.get("timestamp", ""),"likes":p.get("like_count",0),"comments":p.get("comments_count",0)})
+                                if str(p.get("media_product_type") or p.get("media_type") or "").upper() in ("REELS", "VIDEO"):
+                                    store_pattern(p.get("id"), "competitor", handle, p.get("caption", ""), {"likes":p.get("like_count",0),"comments":p.get("comments_count",0)})
                             db("UPDATE mokivo_competitors SET name=?,followers=?,media_count=?,posts_json=?,error=NULL,synced_at=CURRENT_TIMESTAMP WHERE username=?",(profile.get("name") or "",int(profile.get("followers_count") or 0),int(profile.get("media_count") or 0),json.dumps(posts),handle))
                             comp_ok+=1
                         except Exception as exc:
