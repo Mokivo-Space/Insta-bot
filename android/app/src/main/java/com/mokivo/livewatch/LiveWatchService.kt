@@ -60,6 +60,7 @@ class LiveWatchService : Service() {
     private var socket: WebSocket? = null
     private var referenceTicket: String? = null
     @Volatile private var latestFrameBase64: String? = null
+    @Volatile private var saveApprovalPending = false
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
@@ -120,7 +121,7 @@ class LiveWatchService : Service() {
                     .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
                         .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
                     .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text",
-                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask before remembering it. If the user approves, tell them to tap the Learn this action in the persistent notification; only that explicit tap saves the current still frame. Never claim to save a reference unless the server confirms it."))))
+                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask clearly: Want me to remember this style? A clear spoken yes/haan is explicit approval and the app will save the latest still frame; the user can also tap Learn this in the persistent notification. A no means discard. Never claim it was saved until the server confirms it."))))
                     .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject()))
                 webSocket.send(setup.toString())
                 startCapture(resultCode, data)
@@ -234,6 +235,8 @@ class LiveWatchService : Service() {
             return
         }
         referenceTicket = null
+        saveApprovalPending = false
+        updateNotification("Saving the approved visual reference…")
         val payload = JSONObject().put("image_base64", frame)
             .put("description", "Still frame explicitly saved from an Instagram Reel during a Jarvis Live Watch session.")
             .put("user_note", "Approved using the Learn this notification action.").toString()
@@ -273,6 +276,25 @@ class LiveWatchService : Service() {
     private fun handleGeminiMessage(raw: String) {
         try {
             val content = JSONObject(raw).optJSONObject("serverContent") ?: return
+            val outputText = content.optJSONObject("outputTranscription")?.optString("text").orEmpty().lowercase()
+            val inputText = content.optJSONObject("inputTranscription")?.optString("text").orEmpty().trim().lowercase()
+            if (referenceTicket != null && (outputText.contains("remember this") || outputText.contains("save this") || outputText.contains("remember it") || outputText.contains("save it") || outputText.contains("learn this")) && (outputText.contains("?") || outputText.contains("want me"))) {
+                saveApprovalPending = true
+                updateNotification("Jarvis asked to remember this style. Say yes or tap Learn this to save it.")
+            }
+            if (saveApprovalPending && inputText.isNotBlank()) {
+                val negative = listOf("no", "nope", "nah", "nahi", "nahin", "not now", "don't save", "dont save", "skip", "mat karo")
+                    .any { inputText == it || inputText.startsWith("$it ") || inputText.contains(it) }
+                val positive = listOf("yes", "yeah", "yep", "yup", "haan", "han", "ha", "sure", "go ahead", "do it", "save it", "learn this", "remember it", "please do", "okay", "ok", "theek hai", "kar do", "bilkul")
+                    .any { inputText == it || inputText.startsWith("$it ") }
+                if (negative) {
+                    saveApprovalPending = false
+                    updateNotification("Okay — this Reel was not saved.")
+                } else if (positive) {
+                    saveApprovalPending = false
+                    saveLatestReference()
+                }
+            }
             if (content.optBoolean("interrupted")) {
                 try { audioTrack?.pause(); audioTrack?.flush(); audioTrack?.play() } catch (_: Exception) { }
             }
@@ -309,7 +331,7 @@ class LiveWatchService : Service() {
         reader?.close(); reader = null
         projection?.stop(); projection = null
         captureThread?.quitSafely(); captureThread = null; captureHandler = null
-        latestFrameBase64 = null; referenceTicket = null
+        latestFrameBase64 = null; referenceTicket = null; saveApprovalPending = false
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
