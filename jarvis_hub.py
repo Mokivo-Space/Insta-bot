@@ -512,14 +512,14 @@ Rules:
             scene_lines = []
             for i, scene in enumerate(p.get("scenes", [])[:8], 1):
                 scene_lines.append(str(i) + ". " + str(scene.get("seconds","")) + "s — " +
-                                   str(scene.get("visual","")) + "\\nVIDEO PROMPT: " +
+                                   str(scene.get("visual","")) + "\nVIDEO PROMPT: " +
                                    str(scene.get("video_prompt","")))
             result = ("SCRIPT: " + str(p.get("title") or "Your Reel script") +
-                      "\\n\\nHOOK: " + str(p.get("hook") or "") +
-                      "\\n\\nVOICEOVER:\\n" + str(p.get("narration") or "") +
-                      "\\n\\nSCENES (paste prompts into Google Flow):\\n" +
-                      "\\n\\n".join(scene_lines) + "\\n\\nCAPTION: " +
-                      str(p.get("caption") or "") + "\\nCTA: " + str(p.get("cta") or ""))
+                      "\n\nHOOK: " + str(p.get("hook") or "") +
+                      "\n\nVOICEOVER:\n" + str(p.get("narration") or "") +
+                      "\n\nSCENES (paste prompts into Google Flow):\n" +
+                      "\n\n".join(scene_lines) + "\n\nCAPTION: " +
+                      str(p.get("caption") or "") + "\nCTA: " + str(p.get("cta") or ""))
             return {"ok":True,"reply":result,"content_project_id":created["project_id"]}
         if kind == "configure_post_dm_rule":
             db("INSERT INTO post_dm_rules(post_id,trigger_mode,keyword,message,enabled) VALUES(?,?,?,?,?) ON CONFLICT(post_id) DO UPDATE SET trigger_mode=excluded.trigger_mode,keyword=excluded.keyword,message=excluded.message,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",
