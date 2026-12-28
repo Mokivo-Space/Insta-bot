@@ -109,8 +109,27 @@ try{
 finally{busy=false;$('send').disabled=false;$('systemStatus').classList.remove('busy');input.focus();}
 }
 $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(input.value)});
-document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
-$('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
+async function runLearning(){
+ const buttons=[...document.querySelectorAll('[data-command]')].filter(b=>(b.dataset.command||'').toLowerCase().startsWith('analyse my latest reel performance'));
+ const learn=$('learnNow');
+ const originals=buttons.map(b=>b.textContent);
+ buttons.forEach(b=>{b.disabled=true;b.textContent='Analysing…'});
+ learn.disabled=true;learn.textContent='Learning…';
+ try{
+  const result=await api('/api/automation/run',{});
+  addEvent(result.message||'Learning cycle completed.');
+  await refresh();
+ }catch(e){addEvent('Learning failed: '+e.message,'error')}
+ finally{
+  buttons.forEach((b,i)=>{b.disabled=false;b.textContent=originals[i]});
+  learn.disabled=false;learn.textContent='Learn now';
+ }
+}
+document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>{
+ if((b.dataset.command||'').toLowerCase().startsWith('analyse my latest reel performance'))runLearning();
+ else runCommand(b.dataset.command);
+}));
+$('learnNow').addEventListener('click',runLearning);
 $('refresh').addEventListener('click',refresh);
 let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null,selectedReferenceImages=[],selectedReferenceVideoFrames=[],referenceVideoMeta=null,referenceVideoUrl=null;
 function renderReferencePreviews(){
