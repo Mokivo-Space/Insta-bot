@@ -28,6 +28,8 @@ import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -43,7 +45,9 @@ class LiveWatchService : Service() {
     companion object {
         const val ACTION_START = "com.mokivo.livewatch.START"
         const val ACTION_STOP = "com.mokivo.livewatch.STOP"
+        const val ACTION_LEARN = "com.mokivo.livewatch.LEARN"
         const val EXTRA_TICKET = "ticket"
+        const val EXTRA_REFERENCE_TICKET = "referenceTicket"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_PROJECTION_DATA = "projectionData"
         private const val CHANNEL = "mokivo_live_watch"
@@ -52,6 +56,8 @@ class LiveWatchService : Service() {
 
     private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
     private var socket: WebSocket? = null
+    private var referenceTicket: String? = null
+    @Volatile private var latestFrameBase64: String? = null
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var reader: ImageReader? = null
@@ -67,13 +73,15 @@ class LiveWatchService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) { stopEverything(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_LEARN) { saveLatestReference(); return START_NOT_STICKY }
         if (intent?.action == ACTION_START && !running.get()) {
             createChannel()
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIFICATION_ID, notification())
             val ticket = intent.getStringExtra(EXTRA_TICKET).orEmpty()
+            referenceTicket = intent.getStringExtra(EXTRA_REFERENCE_TICKET)
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
-            if (ticket.isBlank() || data == null) { stopEverything(); return START_NOT_STICKY }
+            if (ticket.isBlank() || referenceTicket.isNullOrBlank() || data == null) { stopEverything(); return START_NOT_STICKY }
             startSession(ticket, code, data)
         }
         return START_NOT_STICKY
@@ -89,9 +97,12 @@ class LiveWatchService : Service() {
     private fun notification(): Notification {
         val stop = Intent(this, LiveWatchService::class.java).setAction(ACTION_STOP)
         val pending = android.app.PendingIntent.getService(this, 92, stop, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val learn = Intent(this, LiveWatchService::class.java).setAction(ACTION_LEARN)
+        val learnPending = android.app.PendingIntent.getService(this, 93, learn, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Jarvis is watching with you").setContentText("Screen and microphone are being shared. Tap Stop to end.")
-            .setOngoing(true).addAction(android.R.drawable.ic_media_pause, "Stop", pending).build()
+            .setContentTitle("Jarvis is watching with you").setContentText("Tap Learn this only when you approve saving the current Reel as a reference.")
+            .setOngoing(true).addAction(android.R.drawable.ic_media_save, "Learn this", learnPending)
+            .addAction(android.R.drawable.ic_media_pause, "Stop", pending).build()
     }
 
     private fun startSession(ticket: String, resultCode: Int, data: Intent) {
@@ -104,7 +115,7 @@ class LiveWatchService : Service() {
                     .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
                         .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
                     .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text",
-                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask before remembering it. Never claim to save a reference unless the user approves."))))
+                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask before remembering it. If the user approves, tell them to tap the Learn this action in the persistent notification; only that explicit tap saves the current still frame. Never claim to save a reference unless the server confirms it."))))
                     .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject()))
                 webSocket.send(setup.toString())
                 startCapture(resultCode, data)
@@ -145,6 +156,7 @@ class LiveWatchService : Service() {
                 val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
                 val bytes = ByteArrayOutputStream()
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
+                latestFrameBase64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
                 val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
                     JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))))
                 if (running.get() && socket?.queueSize()?.let { it < 384 * 1024L } == true) socket?.send(payload.toString())
@@ -181,6 +193,41 @@ class LiveWatchService : Service() {
         }, "mokivo-mic").also { it.start() }
     }
 
+    private fun saveLatestReference() {
+        val frame = latestFrameBase64
+        val token = referenceTicket
+        if (!running.get() || frame.isNullOrBlank() || token.isNullOrBlank()) {
+            updateNotification("No recent frame is ready yet. Keep Live Watch running and try again.")
+            return
+        }
+        referenceTicket = null
+        val payload = JSONObject().put("image_base64", frame)
+            .put("description", "Still frame explicitly saved from an Instagram Reel during a Jarvis Live Watch session.")
+            .put("user_note", "Approved using the Learn this notification action.").toString()
+        val body = payload.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder().url("https://mokivo-ai-test.onrender.com/api/jarvis/live-references")
+            .header("Authorization", "Bearer " + token).post(body).build()
+        client.newCall(request).enqueue(object : okhttp3.Callback {
+            override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                updateNotification("Reference was not saved. Start a new session and try again.")
+            }
+            override fun onResponse(call: okhttp3.Call, response: Response) {
+                response.use {
+                    if (it.isSuccessful) {
+                        latestFrameBase64 = null
+                        updateNotification("Visual reference saved with your approval.")
+                    } else updateNotification("Reference was not saved. Server error " + it.code)
+                }
+            }
+        })
+    }
+
+    private fun updateNotification(message: String) {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("Jarvis Live Watch")
+            .setContentText(message).setOngoing(running.get()).build())
+    }
     private fun handleGeminiMessage(raw: String) {
         try {
             val content = JSONObject(raw).optJSONObject("serverContent") ?: return
@@ -215,6 +262,7 @@ class LiveWatchService : Service() {
         reader?.close(); reader = null
         projection?.stop(); projection = null
         captureThread?.quitSafely(); captureThread = null; captureHandler = null
+        latestFrameBase64 = null; referenceTicket = null
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
