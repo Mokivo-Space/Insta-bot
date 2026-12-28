@@ -742,6 +742,64 @@ Rules:
             raise HTTPException(400,"Unsupported Jarvis action.")
         return {"ok":True,"reply":result}
 
+    db("CREATE TABLE IF NOT EXISTS mokivo_live_visual_memories (id TEXT PRIMARY KEY, image_base64 TEXT NOT NULL, description TEXT NOT NULL, user_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    reference_tickets = {}
+
+    @router.post("/api/jarvis/live-reference-ticket")
+    def create_live_reference_ticket(_=Depends(require_admin)):
+        token = secrets.token_urlsafe(32)
+        reference_tickets[token] = time.time() + 120
+        return {"ticket": token, "expires_in": 120}
+
+    @router.post("/api/jarvis/live-references")
+    async def save_live_reference(request: Request):
+        auth = request.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+        expires = reference_tickets.pop(token, 0)
+        if not token or expires < time.time():
+            raise HTTPException(401, "Reference-save approval expired. Start a new Live Watch session.")
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "Send a valid reference payload.")
+        image = str(body.get("image_base64") or "")
+        description = str(body.get("description") or "").strip()[:800]
+        note = str(body.get("user_note") or "").strip()[:300]
+        if not image or len(image) > 700000:
+            raise HTTPException(413, "The reference image is missing or too large.")
+        try:
+            raw = base64.b64decode(image, validate=True)
+        except Exception:
+            raise HTTPException(400, "The reference image is not valid base64.")
+        if len(raw) > 512000 or not (raw.startswith(b"\\xff\\xd8\\xff") or raw.startswith(b"\\x89PNG")):
+            raise HTTPException(400, "Only a small JPEG or PNG reference image is accepted.")
+        if not description:
+            description = "Visual reference saved during a Jarvis Live Watch session."
+        reference_id = secrets.token_urlsafe(12)
+        db("INSERT INTO mokivo_live_visual_memories(id,image_base64,description,user_note) VALUES(?,?,?,?)",
+           (reference_id, image, description, note))
+        return {"ok": True, "id": reference_id, "message": "Visual reference saved with your approval."}
+
+    @router.get("/api/jarvis/live-references")
+    def list_live_references(_=Depends(require_admin)):
+        rows, _ = db("SELECT id,description,user_note,created_at FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 30", fetch=True)
+        return {"references":[{"id":str(r[0]),"description":str(r[1] or ""),"user_note":str(r[2] or ""),"created_at":str(r[3] or "")} for r in rows]}
+
+    @router.get("/api/jarvis/live-references/{reference_id}")
+    def get_live_reference(reference_id: str, _=Depends(require_admin)):
+        rows, _ = db("SELECT id,image_base64,description,user_note,created_at FROM mokivo_live_visual_memories WHERE id=?", (reference_id,), True)
+        if not rows:
+            raise HTTPException(404, "Saved visual reference not found.")
+        r = rows[0]
+        return {"id":str(r[0]),"image_base64":str(r[1]),"description":str(r[2] or ""),"user_note":str(r[3] or ""),"created_at":str(r[4] or "")}
+
+    @router.delete("/api/jarvis/live-references/{reference_id}")
+    def delete_live_reference(reference_id: str, _=Depends(require_admin)):
+        _, count = db("DELETE FROM mokivo_live_visual_memories WHERE id=?", (reference_id,))
+        if not count:
+            raise HTTPException(404, "Saved visual reference not found.")
+        return {"ok": True, "deleted": reference_id}
+
     voice_tickets = {}
     @router.post("/api/jarvis/voice-ticket")
     def create_voice_ticket(_=Depends(require_admin)):
