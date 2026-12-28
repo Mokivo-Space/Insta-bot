@@ -116,16 +116,21 @@ class LiveWatchService : Service() {
         val wsUrl = "wss://mokivo-ai-test.onrender.com/api/jarvis/live?ticket=" + ticket
         socket = client.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                val setup = JSONObject().put("setup", JSONObject()
-                    .put("model", "models/gemini-2.5-flash-native-audio-preview-12-2025")
-                    .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
-                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
-                    .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text",
-                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask clearly: Want me to remember this style? A clear spoken yes/haan is explicit approval and the app will save the latest still frame; the user can also tap Learn this in the persistent notification. A no means discard. Never claim it was saved until the server confirms it."))))
-                    .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject()))
-                webSocket.send(setup.toString())
-                startCapture(resultCode, data)
-                startMicrophone()
+                try {
+                    val setup = JSONObject().put("setup", JSONObject()
+                        .put("model", "models/gemini-2.5-flash-native-audio-preview-12-2025")
+                        .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
+                            .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
+                        .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text",
+                            "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask clearly: Want me to remember this style? A clear spoken yes/haan is explicit approval and the app will save the latest still frame; the user can also tap Learn this in the persistent notification. A no means discard. Never claim it was saved until the server confirms it."))))
+                        .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject()))
+                    if (!webSocket.send(setup.toString())) throw IllegalStateException("Gemini setup message could not be queued.")
+                    startCapture(resultCode, data)
+                    startMicrophone()
+                } catch (e: Exception) {
+                    android.widget.Toast.makeText(this@LiveWatchService, "Live Watch could not start: " + (e.message ?: "Check permissions and try again."), android.widget.Toast.LENGTH_LONG).show()
+                    stopEverything()
+                }
             }
             override fun onMessage(webSocket: WebSocket, text: String) { handleGeminiMessage(text) }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { stopEverything() }
