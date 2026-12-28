@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.testclient import TestClient
 
-from security_center import install_security_center
+from security_center import _AUTH_FAILURES, _AUTH_LOCKOUTS, _BUCKETS, _LOCK, install_security_center
 
 
 def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, monkeypatch):
@@ -98,8 +98,12 @@ def test_rate_limit_returns_429(tmp_path):
         finally:
             connection.close()
 
+    with _LOCK:
+        _BUCKETS.clear()
+        _AUTH_FAILURES.clear()
+        _AUTH_LOCKOUTS.clear()
     app = FastAPI()
     install_security_center(app, db, lambda: True)
-    client = TestClient(app, client=("rate-test", 50000))
+    client = TestClient(app)
     statuses = [client.get("/security").status_code for _ in range(181)]
     assert statuses[-1] == 429
