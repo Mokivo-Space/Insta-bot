@@ -830,8 +830,8 @@ Rules:
         if not os.getenv("GEMINI_API_KEY", "").strip():
             raise HTTPException(503, "Gemini voice is not configured yet. Add GEMINI_API_KEY to the test service environment.")
         token = secrets.token_urlsafe(32)
-        voice_tickets[token] = time.time() + 60
-        return {"ticket": token, "expires_in": 60}
+        voice_tickets[token] = time.time() + 180
+        return {"ticket": token, "expires_in": 180}
 
     @router.websocket("/api/jarvis/live")
     async def gemini_live_proxy(websocket: WebSocket):
