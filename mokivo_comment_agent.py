@@ -105,8 +105,24 @@ def install_comment_agent(app, db, require_admin):
                 else:
                     with httpx.Client(timeout=20) as client:
                         response = client.post(f"{GRAPH}/{comment_id}/replies", headers={"Authorization": "Bearer " + tok}, data={"message": safe_reply})
-                    comment["_mokivo_public_reply_status"] = "sent" if response.is_success else "failed: " + response.text[:180]
-                    print(f"[comment-debug] public_reply_result sent={response.is_success} http_status={response.status_code}", flush=True)
+                    comment["_mokivo_public_reply_status"] = "sent" if response.is_success else "failed: Instagram API HTTP " + str(response.status_code)
+                    if response.is_success:
+                        print(f"[comment-debug] public_reply_result sent=True http_status={response.status_code}", flush=True)
+                    else:
+                        try:
+                            error_body = response.json().get("error") or {}
+                        except Exception:
+                            error_body = {}
+                        error_code = str(error_body.get("code") or "unknown")[:32]
+                        error_subcode = str(error_body.get("error_subcode") or "unknown")[:32]
+                        error_type = str(error_body.get("type") or "unknown")[:64]
+                        error_message = str(error_body.get("message") or "No error message returned").replace("\\n", " ")[:220]
+                        print(
+                            f"[comment-debug] public_reply_result sent=False http_status={response.status_code} "
+                            f"error_code={error_code} error_subcode={error_subcode} error_type={error_type} "
+                            f"error_message={error_message}",
+                            flush=True,
+                        )
             except Exception as exc:
                 comment["_mokivo_public_reply_status"] = "failed: " + type(exc).__name__
                 print(f"[comment-debug] public_reply_result sent=False error_type={type(exc).__name__}", flush=True)
