@@ -66,7 +66,7 @@ try{
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
      const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
      answer=done.reply||'The requested change was applied.';
-     if(done.content_project_id){lastContentProjectId=done.content_project_id;$('contentTools').style.display='flex';}
+     if(done.content_project_id){lastContentProjectId=done.content_project_id;$('contentTools').style.display='flex';loadElevenVoices();}
      addEvent(answer);
    }else answer='Cancelled. Nothing was changed.';
  }else answer=plan.reply||'I am listening. Tell me a little more about what you want.';
@@ -118,7 +118,7 @@ async function renderAnimatedReel(){
   }
   recorder.start(250);const start=performance.now();
   await new Promise(resolve=>{function frame(now){const t=Math.min(duration,(now-start)/1000);draw(t);if(t<duration)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});
-  if(audioSource)audioSource.start(0);await new Promise(r=>setTimeout(r,Math.min(duration,45)*1000));recorder.stop();const blob=await done;stream.getTracks().forEach(t=>t.stop());if(audioCtx)await audioCtx.close().catch(()=>{});
+  if(audioSource)audioSource.start(0);await new Promise(r=>setTimeout(r,Math.min(duration,45)*1000));recorder.stop();const blob=await done;combined.getTracks().forEach(t=>t.stop());if(audioCtx)await audioCtx.close().catch(()=>{});
   if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);lastVideoUrl=URL.createObjectURL(blob);const video=$('videoPreview');video.src=lastVideoUrl;video.style.display='block';const dl=$('videoDownload');dl.href=lastVideoUrl;dl.style.display='inline-flex';addEvent('Animated vertical Reel rendered. Preview it, then download the WebM video.');
  }catch(e){addEvent('Video render failed: '+e.message,'error');}
  finally{btn.disabled=false;btn.textContent='Render animated Reel';}
