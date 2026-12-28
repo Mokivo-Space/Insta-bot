@@ -760,8 +760,13 @@ Rules:
             raise HTTPException(400,"Unsupported Jarvis action.")
         return {"ok":True,"reply":result}
 
+    live_visual_memory_table_ready = False
     def ensure_live_visual_memory_table():
+        nonlocal live_visual_memory_table_ready
+        if live_visual_memory_table_ready:
+            return
         db("CREATE TABLE IF NOT EXISTS mokivo_live_visual_memories (id TEXT PRIMARY KEY, image_base64 TEXT NOT NULL, description TEXT NOT NULL, user_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+        live_visual_memory_table_ready = True
     reference_tickets = {}
 
     @router.post("/api/jarvis/live-reference-ticket")
