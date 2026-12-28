@@ -1,5 +1,12 @@
 import html
-from fastapi import APIRouter, Depends, HTTPException, Request
+import asyncio
+import json
+import os
+import secrets
+import time
+from urllib.parse import quote
+import websockets
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
 
@@ -35,7 +42,7 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <script>
 (()=>{const $=id=>document.getElementById(id),chat=$('chat'),input=$('command');let busy=false,recognition=null,listening=false,seenEvents=new Set();
 function bubble(text,who='jarvis'){const el=document.createElement('div');el.className='bubble '+who;const label=document.createElement('small');label.textContent=who==='user'?'YOU':'JARVIS';el.append(label,document.createTextNode(text));chat.append(el);chat.scrollTop=chat.scrollHeight;return el}
-function speak(text){if(!('speechSynthesis'in window))return;const u=new SpeechSynthesisUtterance(text.slice(0,900));u.lang='hi-IN';u.rate=1;window.speechSynthesis.cancel();window.speechSynthesis.speak(u)}
+function speak(text){/* Gemini Live supplies native speech; browser TTS intentionally disabled. */}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data={};try{data=await r.json()}catch(e){}if(!r.ok)throw new Error(data.detail||'Request failed');return data}
 function renderApprovals(items){const root=$('approvals');root.innerHTML='';if(!items.length){root.textContent='No pending approvals.';return;}items.forEach(item=>{const card=document.createElement('div');card.className='event wait';card.style.display='block';card.style.padding='10px 0';const who=document.createElement('strong');who.textContent='@'+(item.username||'unknown');const comment=document.createElement('div');comment.className='muted';comment.style.margin='4px 0';comment.textContent=item.comment_text||'';const reason=document.createElement('div');reason.className='muted';reason.textContent=item.reason||'Needs review';const reply=document.createElement('div');reply.style.margin='7px 0';reply.textContent='Suggested reply: '+(item.suggested_reply||'No draft');const actions=document.createElement('div');actions.className='actionrow';const approve=document.createElement('button');approve.className='action';approve.textContent='Approve & send';approve.disabled=!item.suggested_reply;approve.addEventListener('click',async()=>{if(!confirm('This will publish the suggested public reply to Instagram. Send it?'))return;approve.disabled=true;try{const result=await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'approve'});addEvent(result.message||'Reply sent.');await refresh();}catch(e){addEvent(e.message,'error');approve.disabled=false;}});const reject=document.createElement('button');reject.className='action';reject.textContent='Reject';reject.addEventListener('click',async()=>{try{await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'reject'});addEvent('Comment approval rejected.');await refresh();}catch(e){addEvent(e.message,'error');}});actions.append(approve,reject);card.append(who,comment,reason,reply,actions);root.append(card);});}
 function addEvent(text,type=''){const el=document.createElement('div');el.className='event '+type;const dot=document.createElement('i'),span=document.createElement('span');span.textContent=text;el.append(dot,span);$('activity').prepend(el);while($('activity').children.length>5)$('activity').lastChild.remove()}
@@ -87,7 +94,12 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
-$('mic').addEventListener('click',()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){bubble('Voice recognition is not available in this browser. Try Chrome on Android.');return;}if(listening){recognition.stop();listening=false;$('mic').textContent='🎙';return;}recognition=new SR();recognition.lang='hi-IN';recognition.interimResults=false;recognition.maxAlternatives=1;recognition.onresult=e=>{const t=e.results[0][0].transcript;input.value=t;runCommand(t)};recognition.onerror=e=>bubble('Microphone error: '+e.error);recognition.onend=()=>{listening=false;$('mic').textContent='🎙'};try{recognition.start();listening=true;$('mic').textContent='■'}catch(e){bubble(e.message)}});
+let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false;
+function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
+function playGeminiAudio(b64){const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
+async function stopGeminiVoice(){if(processor){processor.disconnect();processor.onaudioprocess=null;processor=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}if(liveSocket){liveSocket.close();liveSocket=null}if(audioContext){await audioContext.close().catch(()=>{});audioContext=null}playCursor=0;listening=false;$('mic').textContent='🎙';$('mic').title='Start natural Gemini voice conversation'}
+async function startGeminiVoice(){if(voiceTicketBusy||listening)return;voiceTicketBusy=true;try{const ticketData=await api('/api/jarvis/voice-ticket',{});micStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});audioContext=new AudioContext({sampleRate:16000});await audioContext.resume();const proto=location.protocol==='https:'?'wss:':'ws:';liveSocket=new WebSocket(proto+'//'+location.host+'/api/jarvis/live?ticket='+encodeURIComponent(ticketData.ticket));liveSocket.onopen=()=>{liveSocket.send(JSON.stringify({setup:{model:'models/gemini-2.5-flash-native-audio-preview-12-2025',generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}}}},systemInstruction:{parts:[{text:'You are Jarvis, the natural voice assistant inside Mokivo. Speak warmly, confidently and conversationally. Understand Hindi, Hinglish and English; reply in the language the user uses. Keep replies concise and human, never sound like a customer-support bot. You can discuss Mokivo, Instagram content and automation. Do not claim to have changed settings or sent messages unless an app action has actually been completed. Ask for confirmation before any sensitive action. Do not reveal secrets.'}]},inputAudioTranscription:{},outputAudioTranscription:{}}));const source=audioContext.createMediaStreamSource(micStream);processor=audioContext.createScriptProcessor(4096,1,1);processor.onaudioprocess=e=>{if(liveSocket&&liveSocket.readyState===WebSocket.OPEN){liveSocket.send(JSON.stringify({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:pcmBase64(e.inputBuffer.getChannelData(0))}}}))}};source.connect(processor);processor.connect(audioContext.destination);listening=true;$('mic').textContent='■';$('mic').title='Stop Gemini voice conversation';bubble('Gemini voice connected. Speak naturally — tap ■ to end.')} ;liveSocket.onmessage=e=>{try{const d=JSON.parse(e.data);const sc=d.serverContent||{};if(sc.inputTranscription?.text){const t=sc.inputTranscription.text;addEvent('You: '+t.slice(0,110))}for(const p of sc.modelTurn?.parts||[]){if(p.inlineData?.data&&p.inlineData.mimeType?.startsWith('audio/pcm'))playGeminiAudio(p.inlineData.data);if(p.text)bubble(p.text)}if(sc.interrupted){playCursor=audioContext?.currentTime||0}}catch(err){addEvent('Could not read Gemini audio response: '+err.message,'error')}};liveSocket.onerror=()=>bubble('Gemini connection failed. Check the API key and try again.');liveSocket.onclose=()=>{if(listening)stopGeminiVoice()};}catch(e){await stopGeminiVoice();bubble('Could not start Gemini voice: '+e.message)}finally{voiceTicketBusy=false}}
+$('mic').addEventListener('click',()=>listening?stopGeminiVoice():startGeminiVoice());
 let installEvent=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;const b=document.createElement('button');b.className='action';b.textContent='Install Mokivo';b.onclick=async()=>{installEvent.prompt();await installEvent.userChoice;installEvent=null;b.remove()};document.querySelector('.top').append(b)});
 if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js').catch(()=>{}));
 refresh();setInterval(refresh,45000);
@@ -175,5 +187,49 @@ def install_jarvis_hub(app, db, require_admin):
         if not changed:
             raise HTTPException(400, "No supported settings were supplied.")
         return {"ok": True, "changed": changed}
+
+    voice_tickets = {}
+    @router.post("/api/jarvis/voice-ticket")
+    def create_voice_ticket(_=Depends(require_admin)):
+        if not os.getenv("GEMINI_API_KEY", "").strip():
+            raise HTTPException(503, "Gemini voice is not configured yet. Add GEMINI_API_KEY to the test service environment.")
+        token = secrets.token_urlsafe(32)
+        voice_tickets[token] = time.time() + 60
+        return {"ticket": token, "expires_in": 60}
+
+    @router.websocket("/api/jarvis/live")
+    async def gemini_live_proxy(websocket: WebSocket):
+        ticket = websocket.query_params.get("ticket", "")
+        expires = voice_tickets.pop(ticket, 0)
+        if not ticket or expires < time.time():
+            await websocket.close(code=4401, reason="Voice session expired. Reconnect from Jarvis.")
+            return
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            await websocket.close(code=1011, reason="Gemini voice is not configured.")
+            return
+        await websocket.accept()
+        upstream_url = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=" + quote(api_key, safe="")
+        try:
+            async with websockets.connect(upstream_url, max_size=None, ping_interval=20, ping_timeout=20) as upstream:
+                async def client_to_gemini():
+                    while True:
+                        message = await websocket.receive_text()
+                        await upstream.send(message)
+                async def gemini_to_client():
+                    async for message in upstream:
+                        await websocket.send_text(message if isinstance(message, str) else message.decode("utf-8"))
+                tasks = [asyncio.create_task(client_to_gemini()), asyncio.create_task(gemini_to_client())]
+                done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                for task in pending:
+                    task.cancel()
+                await asyncio.gather(*pending, return_exceptions=True)
+        except (WebSocketDisconnect, websockets.exceptions.ConnectionClosed):
+            pass
+        except Exception:
+            try:
+                await websocket.close(code=1011, reason="Gemini Live connection failed.")
+            except Exception:
+                pass
 
     app.include_router(router)
