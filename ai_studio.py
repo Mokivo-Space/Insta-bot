@@ -109,20 +109,37 @@ def install_ai_studio(app, db, require_admin):
 
     def learning_context():
         rows, _ = db("SELECT media_id,caption,media_type,published_at,script_id,metrics FROM ai_reel_memory ORDER BY published_at DESC LIMIT 50", fetch=True)
-        if not rows: return "No Instagram Reel performance has been synced yet."
         items = []
         for r in rows:
             try: m = json.loads(r[5] or "{}")
             except Exception: m = {}
             items.append({"views": val(m, "views", "plays"), "reach": val(m, "reach"), "likes": val(m, "likes"), "comments": val(m, "comments"), "shares": val(m, "shares"), "saves": val(m, "saved", "saves"), "script": bool(r[4]), "caption": (r[1] or "")[:180]})
         top = sorted(items, key=lambda x: x["views"], reverse=True)[:10]
-        lines = ["Recent Instagram Reel performance (only metrics actually returned by Instagram):"]
+        lines = ["Instagram Reel performance (only metrics actually returned by Meta):"]
         for x in top:
             lines.append(f"- views {x['views']}; reach {x['reach']}; likes {x['likes']}; comments {x['comments']}; shares {x['shares']}; saves {x['saves']}; saved-script-match={x['script']}; caption={x['caption']}")
         matches = sum(1 for x in items if x["script"])
-        lines.append(f"Saved script matched for {matches}/{len(items)} Reels. Other Reels are caption/metric examples, not confirmed full scripts.")
-        lines.append("Look for repeatable patterns, but do not claim causation from small samples. Suggest experiments and prioritize reach-relative engagement, shares and saves over views alone.")
-        return "\n".join(lines)[:9000]
+        lines.append(f"Saved script matched for {matches}/{len(items)} Reels. Unmatched Reels are caption/metric examples, not confirmed full spoken scripts.")
+        try:
+            patterns, _ = db("SELECT source,account,hook_line,hook_type,cta,metrics FROM mokivo_reel_patterns ORDER BY observed_at DESC LIMIT 80", fetch=True)
+            own_patterns, competitor_patterns = [], []
+            for p in patterns:
+                try: m = json.loads(p[5] or "{}")
+                except Exception: m = {}
+                entry = {"account":p[1] or "", "hook":(p[2] or "")[:180], "type":p[3] or "unknown", "cta":p[4] or "none-detected", "views":val(m,"views","plays"), "likes":val(m,"likes"), "comments":val(m,"comments"), "shares":val(m,"shares"), "saves":val(m,"saved","saves")}
+                (own_patterns if p[0] == "own" else competitor_patterns).append(entry)
+            own_patterns.sort(key=lambda x:x["views"], reverse=True)
+            lines.append("Caption-derived hook and CTA signals (not spoken-audio transcripts):")
+            for x in own_patterns[:10]:
+                lines.append(f"- OWN: hook-type={x['type']}; CTA={x['cta']}; views={x['views']}; shares={x['shares']}; saves={x['saves']}; opening={x['hook']}")
+            for x in competitor_patterns[:12]:
+                lines.append(f"- PUBLIC COMPETITOR @{x['account']}: hook-type={x['type']}; CTA={x['cta']}; likes={x['likes']}; comments={x['comments']}; opening={x['hook']}")
+            if not patterns:
+                lines.append("No caption pattern records yet; the next scheduled background learning run will populate them.")
+        except Exception:
+            lines.append("Caption pattern analysis will be available after the next background sync.")
+        lines.append("Look for repeatable patterns, but do not claim causation from small samples. Prioritize reach-relative engagement, shares and saves over views alone. Never pretend caption text reveals the spoken hook.")
+        return "\n".join(lines)[:11000]
 
     @router.get("/ai-studio", response_class=HTMLResponse)
     def page(_=Depends(require_admin)):
