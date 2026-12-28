@@ -93,9 +93,18 @@ def install_security_center(app, db, require_admin):
             host = request.headers.get("host", "").lower()
             origin_host = urlsplit(origin).netloc.lower() if origin else ""
             referer_host = urlsplit(referer).netloc.lower() if referer else ""
-            # Fail closed when browser provenance is absent. All dashboard writes are
-            # same-origin fetch/form requests; Meta's signed webhook is exempt above.
-            provenance_ok = (
+            # Browser dashboard writes must prove same-origin provenance. The Android
+            # Live Watch companion is a native client (not a browser), so it has no
+            # Origin/Referer/Sec-Fetch-Site headers. Permit only its exact session-start
+            # endpoint when it presents the explicit client marker AND HTTP Basic auth;
+            # require_admin on that route still validates the ADMIN_KEY.
+            android_live_watch_client = (
+                path == "/api/jarvis/live-watch/start"
+                and request.headers.get("x-mokivo-client") == "android-live-watch"
+                and request.headers.get("authorization", "").startswith("Basic ")
+                and not origin and not referer and not fetch_site
+            )
+            provenance_ok = android_live_watch_client or (
                 (bool(origin) and origin_host == host)
                 or (not origin and bool(referer) and referer_host == host)
                 or (not origin and not referer and fetch_site == "same-origin")
