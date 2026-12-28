@@ -1,6 +1,6 @@
 name: Mokivo Instagram Automation
 
-on:
+"on":
   schedule:
     # 9:00 AM and 9:00 PM India time (UTC is 5 hours 30 minutes behind).
     - cron: "30 3,15 * * *"
