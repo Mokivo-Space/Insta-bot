@@ -25,7 +25,32 @@ async function resolve(id,decision){try{const d=await api('/api/comments/approva
 $('refresh').onclick=queueLoad;
 $('voice').onclick=()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'Voice on':'Voice off';$('voiceState').textContent=voiceOn?'Voice announcements on.':'Voice announcements off.';if(!voiceOn&&'speechSynthesis'in window)speechSynthesis.cancel();else say('Voice is on.')};
 function command(raw){const t=raw.toLowerCase();if(t.includes('mokivo comments on')){$('comments').checked=true;settingsSave('comments_enabled');say('Comment review on.')}else if(t.includes('mokivo comments off')){$('comments').checked=false;settingsSave('comments_enabled');say('Comment review off.')}else if(t.includes('mokivo replies on')){$('auto').checked=true;settingsSave('auto_replies_enabled');say('Safe public replies on.')}else if(t.includes('mokivo replies off')){$('auto').checked=false;settingsSave('auto_replies_enabled');say('Safe public replies off.')}else if(t.includes('mokivo voice on')){voiceOn=true;$('voice').textContent='Voice on';say('Voice is on.')}else if(t.includes('mokivo voice off')){voiceOn=false;$('voice').textContent='Voice off';if('speechSynthesis'in window)speechSynthesis.cancel()}else if(t.includes('repeat that')&&lastSpoken)say(lastSpoken)}
-$('mic').onclick=()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$('voiceState').textContent='Speech recognition is not supported in this browser. Use the switches instead.';return}if(recognition){try{recognition.stop()}catch{}}recognition=new SR();recognition.lang='en-IN';recognition.continuous=true;recognition.interimResults=false;recognition.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)command(e.results[i][0].transcript)};recognition.onerror=e=>$('voiceState').textContent='Microphone: '+e.error;recognition.onend=()=>{if(listening)try{recognition.start()}catch{}};listening=true;try{recognition.start();$('voiceState').textContent='Listening. Say Mokivo comments on/off, Mokivo replies on/off, or Mokivo voice on/off.'}catch(e){$('voiceState').textContent=e.message}};
+$('mic').onclick=()=>{
+ if(listening){
+  listening=false;
+  const active=recognition;
+  recognition=null;
+  if(active){active.onend=null;try{active.stop()}catch{}}
+  $('mic').textContent='Enable microphone';
+  $('voiceState').textContent='Microphone off.';
+  return;
+ }
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){$('voiceState').textContent='Speech recognition is not supported in this browser. Use the switches instead.';return}
+ recognition=new SR();
+ recognition.lang='en-IN';
+ recognition.continuous=true;
+ recognition.interimResults=false;
+ recognition.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)command(e.results[i][0].transcript)};
+ recognition.onerror=e=>{
+  $('voiceState').textContent='Microphone: '+e.error;
+  if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;$('mic').textContent='Enable microphone'}
+ };
+ recognition.onend=()=>{if(listening)try{recognition.start()}catch{}};
+ listening=true;
+ try{recognition.start();$('mic').textContent='Disable microphone';$('voiceState').textContent='Listening. Say Mokivo comments on/off, Mokivo replies on/off, or Mokivo voice on/off.'}
+ catch(e){listening=false;$('mic').textContent='Enable microphone';$('voiceState').textContent=e.message}
+};
 settingsLoad();queueLoad();setInterval(queueLoad,15000);
 </script></body></html>'''
 
