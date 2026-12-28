@@ -48,6 +48,9 @@ def install_instagram_oauth(app, db, require_admin):
                 "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
                 ("instagram_token_expires_at", str(int(expires_at))),
             )
+        else:
+            # Never carry the previous account's expiry onto a newly selected token.
+            db("DELETE FROM settings WHERE name=?", ("instagram_token_expires_at",))
         os.environ["ACCESS_TOKEN"] = token
         os.environ["TOKEN"] = token
         main_module = sys.modules.get("main")
