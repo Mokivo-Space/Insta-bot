@@ -74,6 +74,7 @@ def install_security_center(app, db, require_admin):
         try:
             db("INSERT INTO mokivo_security_events(event,severity,ip_fingerprint,detail) VALUES(?,?,?,?)",
                (str(event)[:80], str(severity)[:20], fingerprint(ip), str(detail)[:240]))
+            db("DELETE FROM mokivo_security_events WHERE id NOT IN (SELECT id FROM mokivo_security_events ORDER BY id DESC LIMIT 500)")
         except Exception:
             pass
 
