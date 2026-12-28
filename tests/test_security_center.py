@@ -75,6 +75,11 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
     assert any(event["event"] == "authentication_failed" for event in events)
     assert any(event["event"] == "csrf_blocked" for event in events)
     assert any(event["event"] == "state_change" for event in events)
+    for _ in range(7):
+        assert client.get("/needs-auth").status_code == 401
+    locked = client.get("/security")
+    assert locked.status_code == 429
+    assert locked.headers["retry-after"] == "600"
 
 
 def test_rate_limit_returns_429(tmp_path):
@@ -95,6 +100,6 @@ def test_rate_limit_returns_429(tmp_path):
 
     app = FastAPI()
     install_security_center(app, db, lambda: True)
-    client = TestClient(app)
+    client = TestClient(app, client=("rate-test", 50000))
     statuses = [client.get("/security").status_code for _ in range(181)]
     assert statuses[-1] == 429
