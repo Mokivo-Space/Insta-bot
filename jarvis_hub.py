@@ -278,6 +278,20 @@ refresh();setInterval(refresh,45000);
 def install_jarvis_hub(app, db, require_admin):
     router = APIRouter()
 
+    def prune_ticket_store(store, limit=300):
+        now = time.time()
+        for key, value in list(store.items()):
+            expiry = value.get("expires", 0) if isinstance(value, dict) else value
+            if not isinstance(expiry, (int, float)) or expiry <= now:
+                store.pop(key, None)
+        if len(store) > limit:
+            oldest = sorted(
+                store.items(),
+                key=lambda item: item[1].get("expires", 0) if isinstance(item[1], dict) else item[1],
+            )
+            for key, _ in oldest[:len(store) - limit]:
+                store.pop(key, None)
+
     @router.get("/jarvis", response_class=HTMLResponse)
     def jarvis_page(_=Depends(require_admin)):
         return HTMLResponse(PAGE)
@@ -688,6 +702,7 @@ Rules:
             tone = str(action.get("tone") or "natural, engaging")
             audience = str(action.get("audience") or "Indian Instagram viewers")
             ticket = secrets.token_urlsafe(24)
+            prune_ticket_store(pending_agent_actions, limit=300)
             pending_agent_actions[ticket] = {"expires":time.time()+180,
                 "action":{"type":kind,"brief":brief,"language":language,
                           "duration_seconds":duration,"tone":tone,"audience":audience},
@@ -840,6 +855,7 @@ Rules:
 
     @router.post("/api/jarvis/live-reference-ticket")
     def create_live_reference_ticket(_=Depends(require_admin)):
+        prune_ticket_store(reference_tickets, limit=200)
         token = secrets.token_urlsafe(32)
         reference_tickets[token] = time.time() + 14400
         return {"ticket": token, "expires_in": 14400}
@@ -903,6 +919,7 @@ Rules:
     def create_voice_ticket(_=Depends(require_admin)):
         if not os.getenv("GEMINI_API_KEY", "").strip():
             raise HTTPException(503, "Gemini voice is not configured yet. Add GEMINI_API_KEY to the test service environment.")
+        prune_ticket_store(voice_tickets, limit=200)
         token = secrets.token_urlsafe(32)
         voice_tickets[token] = time.time() + 180
         return {"ticket": token, "expires_in": 180}
