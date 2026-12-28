@@ -50,7 +50,7 @@ body{background-image:radial-gradient(ellipse at 50% -18%,#64132688,transparent 
 
 </style></head>
 <body><div class="shell">
-<header class="top"><div class="brand"><div class="mark"><img src="https://mokivo-space.github.io/Mokivo-space1/img/logo.webp" alt="Mokivo logo"></div><div><h1>Mokivo</h1><p>Personal Instagram operations assistant</p></div></div><div class="status" id="systemStatus"><i class="dot"></i><span>Connecting</span></div></header>
+<header class="top"><div class="brand"><div class="mark"><img src="https://mokivo-space.github.io/Mokivo-space1/img/logo.webp" alt="Mokivo logo"></div><div><h1>Mokivo</h1><p>Personal Instagram operations assistant</p></div></div><a href="/instagram/accounts/manage" style="display:inline-flex;align-items:center;justify-content:center;padding:9px 12px;border:1px solid #7b293b;border-radius:11px;color:#ff8295;text-decoration:none;font-weight:750;font-size:12px;background:#1b1016">Instagram accounts</a><div class="status" id="systemStatus"><i class="dot"></i><span>Connecting</span></div></header>
 <section class="hero"><div class="eyebrow">YOUR CONTROL CENTER</div><h2>Talk to Jarvis.</h2><p>Talk naturally about anything related to your work. Ask for scripts, strategy, research, analytics or automation in your own words. Jarvis should understand the intent, not require magic phrases.</p></section>
 <div class="grid">
 <section class="panel"><h3>Jarvis assistant</h3><div class="chat" id="chat" aria-live="polite"><div class="bubble jarvis"><small>JARVIS</small>I'm here. Talk normally — ask questions, think out loud, brainstorm, or tell me what you want done. You don't need exact commands.</div></div>
