@@ -188,8 +188,43 @@ def install_instagram_oauth(app, db, require_admin):
             print("[instagram-oauth] token_refresh_skipped reason=missing_token", flush=True)
             return
         if not expiry_rows or not expiry_rows[0][0]:
-            print("[instagram-oauth] token_refresh_skipped reason=missing_expiry", flush=True)
-            return
+            # Older manually configured tokens may have no saved expiry. Ask Meta's
+            # debug_token endpoint for the real expiry instead of silently losing
+            # automatic refresh protection for that account.
+            app_id = os.getenv("META_APP_ID", "").strip()
+            app_secret = os.getenv("APP_SECRET", "").strip()
+            if app_id and app_secret:
+                try:
+                    async with httpx.AsyncClient(timeout=12) as client:
+                        debug_response = await client.get(
+                            f"{GRAPH}/debug_token",
+                            params={
+                                "input_token": token,
+                                "access_token": f"{app_id}|{app_secret}",
+                            },
+                        )
+                    debug_response.raise_for_status()
+                    debug_data = debug_response.json().get("data", {})
+                    recovered_expiry = int(debug_data.get("expires_at") or 0)
+                    if debug_data.get("is_valid") and recovered_expiry > 0:
+                        db(
+                            "INSERT INTO settings(name,value) VALUES(?,?) "
+                            "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                            ("instagram_token_expires_at", str(recovered_expiry)),
+                        )
+                        db(
+                            "UPDATE instagram_accounts SET expires_at=?,updated_at=? WHERE access_token=?",
+                            (recovered_expiry, time.time(), token),
+                        )
+                        expiry_rows = [(str(recovered_expiry),)]
+                        print("[instagram-oauth] token_expiry_recovered source=debug_token", flush=True)
+                    elif not debug_data.get("is_valid"):
+                        print("[instagram-oauth] token_expiry_lookup_failed reason=token_invalid", flush=True)
+                except Exception as exc:
+                    print(f"[instagram-oauth] token_expiry_lookup_failed exception={type(exc).__name__}", flush=True)
+            if not expiry_rows or not expiry_rows[0][0]:
+                print("[instagram-oauth] token_refresh_skipped reason=missing_expiry", flush=True)
+                return
         try:
             expires_at = int(float(expiry_rows[0][0]))
         except (TypeError, ValueError):
