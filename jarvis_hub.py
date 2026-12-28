@@ -211,7 +211,7 @@ def install_jarvis_hub(app, db, require_admin):
         brief = str(brief or "").strip()[:1500]
         if not brief:
             raise HTTPException(400, "Tell Jarvis what the Reel should be about.")
-        duration = max(10, min(90, int(duration or 30)))
+        try:\n            duration = int(duration or 30)\n        except (TypeError, ValueError):\n            duration = 30\n        duration = max(10, min(90, duration))
         system = """You are Claude, Mokivo's short-form video scriptwriter and director.
 Create original Instagram Reel concepts for a mobile-first Indian audience.
 Return ONLY valid JSON with keys: title, hook, narration, scenes, on_screen_text, caption, hashtags, cta.
