@@ -95,7 +95,15 @@ def install_automation_engine(app, db, require_admin):
                 accounts = acct.get("data", [])
                 if not accounts:
                     raise RuntimeError("No Instagram professional account is connected.")
-                account = accounts[0]
+                active_rows, _ = db(
+                    "SELECT value FROM settings WHERE name=?",
+                    ("active_instagram_account_id",), True,
+                )
+                active_id = str(active_rows[0][0]) if active_rows else ""
+                account = next(
+                    (item for item in accounts if str(item.get("id")) == active_id),
+                    accounts[0],
+                )
                 account_id = str(account["id"])
                 media = await graph(client, f"{account_id}/media", {"fields":"id,caption,media_type,media_product_type,permalink,timestamp", "limit":"50"})
                 reels = [x for x in media.get("data",[]) if x.get("media_product_type") == "REELS" or x.get("media_type") == "VIDEO"]
