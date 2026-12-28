@@ -1105,6 +1105,55 @@ Rules:
         db("UPDATE mokivo_live_watch_sessions SET active=0 WHERE id=?",(session_id,))
         return {"ok":True,"stopped":True}
 
+    @router.post("/api/jarvis/live-watch/study")
+    async def study_current_live_watch_reel(request: Request, _=Depends(require_admin)):
+        ensure_live_watch_tables()
+        ensure_reel_library_table()
+        body = await request.json()
+        save_to_library = bool(body.get("save_to_library", False))
+        note = str(body.get("user_note") or "").strip()[:300]
+        sessions, _ = db("SELECT id FROM mokivo_live_watch_sessions WHERE active=1 AND expires_at>? ORDER BY created_at DESC LIMIT 1",(time.time(),),True)
+        if not sessions:
+            raise HTTPException(409,"No Android Live Watch session is active. Start screen sharing in the companion app first.")
+        frames, _ = db("SELECT image_base64 FROM mokivo_live_watch_frames WHERE session_id=? ORDER BY id ASC",(str(sessions[0][0]),),True)
+        if not frames:
+            raise HTTPException(409,"Jarvis has not received any screen frames yet. Keep Instagram open for a few seconds.")
+        image_parts = [{"type":"image_url","image_url":{"url":"data:image/jpeg;base64,"+str(row[0])}} for row in frames[-8:]]
+        api_key = os.getenv("OPENROUTER_API_KEY","").strip()
+        if not api_key:
+            raise HTTPException(503,"Reel analysis needs OPENROUTER_API_KEY on the test service.")
+        prompt = {"task":"Study the currently screen-shared Instagram Reel from ordered visual frames. Extract visible hook, visual storytelling, pacing, edits, transitions, typography, captions, CTA, why it works and reusable abstract patterns. Do not infer spoken audio or claim unseen engagement metrics.","user_request":note,"return_json_schema":{"title":"short title","hook":"visible opening hook or not visible","hook_type":"type","format":"format and story structure","pacing":"tempo and evidence","editing_style":"visual/editing language","transitions":"observed transitions","caption_style":"on-screen text treatment","audio_notes":"visual-only; spoken audio not analysed","cta":"visible CTA or not observed","audience":"estimated audience","why_it_works":"short reasoning","reusable_pattern":"abstract reusable pattern, not a copy","adaptation_ideas":["3 original adaptations"]}}
+        try:
+            async with httpx.AsyncClient(timeout=55) as client:
+                response = await client.post("https://openrouter.ai/api/v1/chat/completions",
+                    headers={"Authorization":"Bearer "+api_key,"Content-Type":"application/json","X-Title":"Mokivo Live Watch"},
+                    json={"model":"anthropic/claude-sonnet-5.6","messages":[
+                        {"role":"system","content":"You are Mokivo's visual Reel analyst. Analyse only visible evidence. Never invent dialogue, audio, metrics or creator intent. Return valid JSON only. Extract transferable creative principles and do not copy source content."},
+                        {"role":"user","content":[{"type":"text","text":json.dumps(prompt,ensure_ascii=False)}]+image_parts}
+                    ],"temperature":0.25,"max_tokens":1500})
+            response.raise_for_status()
+            raw = response.json()["choices"][0]["message"]["content"]
+            if isinstance(raw,list):
+                raw = "".join(str(x.get("text","")) for x in raw if isinstance(x,dict))
+            raw = str(raw).strip()
+            if raw.startswith("```"):
+                raw = raw.split("\\n",1)[1].rsplit("```",1)[0].strip()
+            analysis = json.loads(raw)
+            if not isinstance(analysis,dict):
+                raise ValueError("Invalid analysis")
+        except Exception as exc:
+            if isinstance(exc,HTTPException):
+                raise
+            raise HTTPException(502,"Live Watch Reel analysis failed: "+type(exc).__name__)
+        reel_id = None
+        if save_to_library:
+            reel_id = secrets.token_urlsafe(12)
+            title = str(analysis.get("title") or "Live Watch Reel")[:180]
+            db("INSERT INTO mokivo_reel_learning_library(id,title,source_url,analysis_json,user_note) VALUES(?,?,?,?,?)",
+               (reel_id,title,"",json.dumps(analysis,ensure_ascii=False),note))
+        summary = "Hook: "+str(analysis.get("hook") or "Not clearly visible")+". Format: "+str(analysis.get("format") or "Not identified")+". Pacing: "+str(analysis.get("pacing") or "Not identified")+". Reusable pattern: "+str(analysis.get("reusable_pattern") or "No clear pattern identified")+"."
+        return {"ok":True,"saved":bool(save_to_library),"id":reel_id,"analysis":analysis,"summary":summary}
+
     @router.post("/api/jarvis/reel-library")
     async def save_reel_learning(request: Request, _=Depends(require_admin)):
         body = await request.json()
