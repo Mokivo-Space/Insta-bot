@@ -2,6 +2,7 @@
 Exchanges the short-lived Facebook user token for a long-lived token before saving.
 Install with install_instagram_oauth(app, db, require_admin).
 """
+import asyncio
 import html
 import os
 import secrets
@@ -55,6 +56,105 @@ def install_instagram_oauth(app, db, require_admin):
             set_runtime_token(rows[0][0])
     except Exception:
         pass
+
+    async def refresh_long_lived_token_if_needed():
+        """Extend a still-valid Facebook user token before its recorded expiry."""
+        rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("instagram_access_token",),
+            True,
+        )
+        token = rows[0][0] if rows and rows[0][0] else ""
+        expiry_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("instagram_token_expires_at",),
+            True,
+        )
+        if not token or not expiry_rows or not expiry_rows[0][0]:
+            print("[instagram-oauth] token_refresh_skipped reason=missing_token_or_expiry", flush=True)
+            return
+        try:
+            expires_at = int(float(expiry_rows[0][0]))
+        except (TypeError, ValueError):
+            print("[instagram-oauth] token_refresh_skipped reason=invalid_expiry", flush=True)
+            return
+        remaining = expires_at - int(time.time())
+        if remaining <= 0:
+            print("[instagram-oauth] token_refresh_needed reason=token_expired action=reconnect_required", flush=True)
+            return
+        if remaining > 14 * 86400:
+            return
+
+        app_id = os.getenv("META_APP_ID", "").strip()
+        app_secret = os.getenv("APP_SECRET", "").strip()
+        if not app_id or not app_secret:
+            print("[instagram-oauth] token_refresh_failed reason=missing_app_credentials", flush=True)
+            return
+        try:
+            async with httpx.AsyncClient(timeout=25) as client:
+                response = await client.get(
+                    f"{GRAPH}/oauth/access_token",
+                    params={
+                        "grant_type": "fb_exchange_token",
+                        "client_id": app_id,
+                        "client_secret": app_secret,
+                        "fb_exchange_token": token,
+                    },
+                )
+            body = response.json()
+            renewed = body.get("access_token") if isinstance(body, dict) else None
+            if response.is_error or not renewed:
+                err = (body.get("error") or {}) if isinstance(body, dict) else {}
+                print(
+                    "[instagram-oauth] token_refresh_failed "
+                    f"http_status={response.status_code} "
+                    f"error_code={str(err.get('code') or 'unknown')[:32]} "
+                    f"error_subcode={str(err.get('error_subcode') or 'unknown')[:32]} "
+                    f"message={str(err.get('message') or 'No error message')[:180]}",
+                    flush=True,
+                )
+                return
+            lifetime = int(body.get("expires_in") or 0)
+            if lifetime <= 0:
+                print("[instagram-oauth] token_refresh_failed reason=missing_expiry", flush=True)
+                return
+            set_runtime_token(renewed, time.time() + lifetime)
+            print(
+                "[instagram-oauth] token_refresh_success "
+                f"expires_in_days={max(1, round(lifetime / 86400))}",
+                flush=True,
+            )
+        except Exception as exc:
+            print(
+                f"[instagram-oauth] token_refresh_failed exception={type(exc).__name__}",
+                flush=True,
+            )
+
+    async def token_refresh_loop():
+        # Check on startup and twice daily; only exchange tokens nearing expiry.
+        while True:
+            await refresh_long_lived_token_if_needed()
+            await asyncio.sleep(12 * 60 * 60)
+
+    @app.on_event("startup")
+    async def start_instagram_token_refresh():
+        asyncio.create_task(token_refresh_loop())
+
+    @app.post("/instagram/refresh")
+    async def manually_refresh_instagram_token(_=Depends(require_admin)):
+        await refresh_long_lived_token_if_needed()
+        expiry_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("instagram_token_expires_at",),
+            True,
+        )
+        expiry = int(float(expiry_rows[0][0])) if expiry_rows and expiry_rows[0][0] else 0
+        if expiry <= int(time.time()):
+            raise HTTPException(
+                409,
+                "The saved Instagram token is expired and cannot be refreshed. Reconnect Instagram.",
+            )
+        return {"ok": True, "expires_at": expiry}
 
     @app.get("/instagram/connect")
     def instagram_connect(_=Depends(require_admin)):
