@@ -21,6 +21,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.IBinder
+import android.content.pm.ServiceInfo
 import android.util.Base64
 import android.util.DisplayMetrics
 import android.view.WindowManager
@@ -60,8 +61,7 @@ class LiveWatchService : Service() {
     private var audioTrack: AudioTrack? = null
     private var audioThread: Thread? = null
     private val running = AtomicBoolean(false)
-    private val frameBusy = AtomicBoolean(false)
-    private var lastFrameMs = 0L
+        private var lastFrameMs = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,7 +69,7 @@ class LiveWatchService : Service() {
         if (intent?.action == ACTION_STOP) { stopEverything(); return START_NOT_STICKY }
         if (intent?.action == ACTION_START && !running.get()) {
             createChannel()
-            startForeground(NOTIFICATION_ID, notification())
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIFICATION_ID, notification())
             val ticket = intent.getStringExtra(EXTRA_TICKET).orEmpty()
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
@@ -127,11 +127,11 @@ class LiveWatchService : Service() {
         reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
         reader?.setOnImageAvailableListener({ source ->
             val now = android.os.SystemClock.elapsedRealtime()
-            if (!running.get() || now - lastFrameMs < 1000 || !frameBusy.compareAndSet(false, true)) {
+            if (!running.get() || now - lastFrameMs < 1000 || socket == null || socket?.queueSize()?.let { it > 384 * 1024L } != false) {
                 source.acquireLatestImage()?.close()
                 return@setOnImageAvailableListener
             }
-            val image = source.acquireLatestImage() ?: run { frameBusy.set(false); return@setOnImageAvailableListener }
+            val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
             lastFrameMs = now
             try {
                 val plane = image.planes[0]
@@ -147,10 +147,10 @@ class LiveWatchService : Service() {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
                 val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
                     JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))))
-                if (running.get()) socket?.send(payload.toString())
+                if (running.get() && socket?.queueSize()?.let { it < 384 * 1024L } == true) socket?.send(payload.toString())
                 bitmap.recycle(); padded.recycle()
             } catch (_: Exception) { }
-            finally { image.close(); frameBusy.set(false) }
+            finally { image.close() }
         }, captureHandler)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
@@ -175,7 +175,7 @@ class LiveWatchService : Service() {
                     ByteBuffer.wrap(bytes).asShortBuffer().put(buffer, 0, count)
                     val packet = JSONObject().put("realtimeInput", JSONObject().put("audio",
                         JSONObject().put("mimeType", "audio/pcm;rate=16000").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))))
-                    socket?.send(packet.toString())
+                    if (socket?.queueSize()?.let { it < 192 * 1024L } == true) socket?.send(packet.toString())
                 }
             }
         }, "mokivo-mic").also { it.start() }
@@ -200,7 +200,6 @@ class LiveWatchService : Service() {
                 }
                 audioTrack?.write(shorts, 0, shorts.size)
             }
-            if (content.optBoolean("turnComplete")) frameBusy.set(false)
         } catch (_: Exception) { }
     }
 
