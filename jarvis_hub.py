@@ -748,8 +748,8 @@ Rules:
     @router.post("/api/jarvis/live-reference-ticket")
     def create_live_reference_ticket(_=Depends(require_admin)):
         token = secrets.token_urlsafe(32)
-        reference_tickets[token] = time.time() + 120
-        return {"ticket": token, "expires_in": 120}
+        reference_tickets[token] = time.time() + 14400
+        return {"ticket": token, "expires_in": 14400}
 
     @router.post("/api/jarvis/live-references")
     async def save_live_reference(request: Request):
