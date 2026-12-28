@@ -179,7 +179,8 @@ class LiveWatchService : Service() {
         try { worker?.quitSafely() } catch (_: Exception) {}
         worker = null
         handler = null
-        if (ticket.isNotBlank() && server.isNotBlank()) {
+        val tokenToStop = ticket
+        if (tokenToStop.isNotBlank() && server.isNotBlank()) {
             uploader.execute {
                 try {
                     val connection = (URL(server + "/api/jarvis/live-watch/stop").openConnection() as HttpURLConnection).apply {
@@ -187,7 +188,7 @@ class LiveWatchService : Service() {
                         connectTimeout = 8000
                         readTimeout = 8000
                         doOutput = true
-                        setRequestProperty("Authorization", "Bearer " + ticket)
+                        setRequestProperty("Authorization", "Bearer " + tokenToStop)
                     }
                     connection.outputStream.use { it.write(byteArrayOf()) }
                     connection.responseCode
