@@ -27,7 +27,7 @@ main{max-width:980px;margin:auto;padding:22px 15px 48px}.top{display:flex;align-
 <section class="hero"><div class="eyebrow">DEFENCE & DIAGNOSTICS</div><h1>Security Center</h1><p class="muted">Live configuration checks, request protection and recent security events. This page never displays secret values.</p></section>
 <div class="grid"><section class="panel"><h2>Protection status</h2><div id="checks" class="muted">Loading checks…</div></section><section class="panel"><h2>Runtime diagnostics</h2><div id="runtime" class="muted">Loading runtime…</div><div class="toolbar"><button id="refresh">Refresh checks</button></div></section></div>
 <section class="panel" style="margin-top:12px"><div class="top"><h2>Recent security events</h2><small id="eventCount">—</small></div><div id="events" class="muted">Loading events…</div></section>
-<p class="muted"><small>Rate limits are in-memory on the free single-instance deployment. They reset when the service restarts; they are not a substitute for a shared WAF or persistent account lockout.</small></p></main>
+<p class="muted"><small>Limits: 180 requests/minute, 45 writes/minute, 12 expensive AI actions/minute and 300 webhook requests/minute. Eight failed logins in ten minutes trigger a ten-minute cooldown. Rate limits are in-memory and reset on restart; the audit log retains the latest 500 events. This is not a substitute for a shared WAF.</small></p></main>
 <script>
 const $=id=>document.getElementById(id);
 async function api(path){const r=await fetch(path,{cache:'no-store',credentials:'same-origin'});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Request failed ('+r.status+')');return d}
