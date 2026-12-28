@@ -112,6 +112,8 @@ from mokivo_comment_agent import install_comment_agent
 install_comment_agent(app, db, require_admin)
 from jarvis_hub import install_jarvis_hub
 install_jarvis_hub(app, db, require_admin)
+from security_center import install_security_center
+install_security_center(app, db, require_admin)
 def admin_key(key):
     if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Wrong key")
@@ -840,8 +842,7 @@ async def save_post_dm_rule(request: Request, _: bool = Depends(require_admin)):
 
 
 @app.get("/connect")
-def connect(key: str = ""):
-    admin_key(key)
+def connect(_: bool = Depends(require_admin)):
     found_response = httpx.get(f"{API}/me/assigned_instagram_accounts", headers=AUTH, params={"fields": "id,username"}, timeout=20)
     found_response.raise_for_status()
     found = found_response.json()
@@ -852,8 +853,7 @@ def connect(key: str = ""):
 
 
 @app.get("/logs", response_class=HTMLResponse)
-def logs(key: str = ""):
-    admin_key(key)
+def logs(_: bool = Depends(require_admin)):
     rows, _ = db("SELECT at,username,text,status FROM logs ORDER BY at DESC LIMIT 50", fetch=True)
     items = "".join("<p>" + "<br>".join(html.escape(str(v)) for v in row) + "</p><hr>" for row in rows)
     return f'<meta name="viewport" content="width=device-width"><h2>Comment log (UTC)</h2>{items or "No matching comments yet."}'
