@@ -768,8 +768,18 @@ async def bulk_posts(request: Request, _: bool = Depends(require_admin)):
     enabled = body.get("enabled")
     if not isinstance(enabled, bool):
         raise HTTPException(400, "enabled must be true or false")
-    db("UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP", (1 if enabled else 0,))
-    return {"ok": True, "enabled": enabled}
+    active_rows, _ = db(
+        "SELECT value FROM settings WHERE name=?",
+        ("active_instagram_account_id",), True,
+    )
+    active_account_id = str(active_rows[0][0]) if active_rows and active_rows[0][0] else ""
+    if not active_account_id:
+        raise HTTPException(409, "Select an active Instagram account before changing all posts.")
+    db(
+        "UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE account_id=?",
+        (1 if enabled else 0, active_account_id),
+    )
+    return {"ok": True, "enabled": enabled, "account_id": active_account_id}
 
 
 @app.get("/api/jarvis/post-dm-rule")
