@@ -224,9 +224,18 @@ class LiveWatchService : Service() {
 
     private fun updateNotification(message: String) {
         val nm = getSystemService(NotificationManager::class.java)
-        nm.notify(NOTIFICATION_ID, NotificationCompat.Builder(this, CHANNEL)
+        val stop = Intent(this, LiveWatchService::class.java).setAction(ACTION_STOP)
+        val stopPending = android.app.PendingIntent.getService(this, 92, stop, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        val builder = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle("Jarvis Live Watch")
-            .setContentText(message).setOngoing(running.get()).build())
+            .setContentText(message).setOngoing(running.get())
+        if (!referenceTicket.isNullOrBlank()) {
+            val learn = Intent(this, LiveWatchService::class.java).setAction(ACTION_LEARN)
+            val learnPending = android.app.PendingIntent.getService(this, 93, learn, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+            builder.addAction(android.R.drawable.ic_media_save, "Learn this", learnPending)
+        }
+        builder.addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
+        nm.notify(NOTIFICATION_ID, builder.build())
     }
     private fun handleGeminiMessage(raw: String) {
         try {
