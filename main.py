@@ -109,6 +109,8 @@ from mokivo_action_engine import install_action_engine
 install_action_engine(app, db, require_admin)
 from mokivo_comment_agent import install_comment_agent
 install_comment_agent(app, db, require_admin)
+from jarvis_hub import install_jarvis_hub
+install_jarvis_hub(app, db, require_admin)
 def admin_key(key):
     if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Wrong key")
@@ -303,6 +305,7 @@ def handle(account_id, comment):
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, _: bool = Depends(require_admin)):
+    return RedirectResponse("/jarvis", status_code=303)
     campaigns, _ = db("SELECT id,keyword,message,active FROM campaigns ORDER BY id", fetch=True)
     logs, _ = db("SELECT at,username,text,status,dm_status,public_status FROM logs ORDER BY at DESC LIMIT 100", fetch=True)
     paused = setting("paused") == "1"
