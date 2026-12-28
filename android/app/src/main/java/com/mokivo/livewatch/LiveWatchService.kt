@@ -150,6 +150,8 @@ class LiveWatchService : Service() {
             }
             val image = source.acquireLatestImage() ?: return@setOnImageAvailableListener
             lastFrameMs = now
+            var padded: Bitmap? = null
+            var bitmap: Bitmap? = null
             try {
                 val plane = image.planes[0]
                 val buffer = plane.buffer
@@ -157,18 +159,24 @@ class LiveWatchService : Service() {
                 val rowStride = plane.rowStride
                 val rowPadding = rowStride - pixelStride * width
                 val paddedWidth = width + rowPadding / pixelStride
-                val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
-                padded.copyPixelsFromBuffer(buffer)
-                val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
+                val paddedBitmap = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                padded = paddedBitmap
+                paddedBitmap.copyPixelsFromBuffer(buffer)
+                val frameBitmap = Bitmap.createBitmap(paddedBitmap, 0, 0, width, height)
+                bitmap = frameBitmap
                 val bytes = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
-                latestFrameBase64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                frameBitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
+                val frameBase64 = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+                latestFrameBase64 = frameBase64
                 val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
-                    JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))))
+                    JSONObject().put("mimeType", "image/jpeg").put("data", frameBase64)))
                 if (running.get() && socket?.queueSize()?.let { it < 384 * 1024L } == true) socket?.send(payload.toString())
-                bitmap.recycle(); padded.recycle()
             } catch (_: Exception) { }
-            finally { image.close() }
+            finally {
+                bitmap?.recycle()
+                padded?.recycle()
+                image.close()
+            }
         }, captureHandler)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
