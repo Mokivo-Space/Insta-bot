@@ -906,6 +906,12 @@ Rules:
                             await websocket.send_json({"error":{"message":"Gemini Live closed the upstream connection: " + str(exc)[:300]}})
                         except Exception:
                             pass
+                    finally:
+                        # Close the browser socket too; the client can then resume its Live session.
+                        try:
+                            await websocket.close(code=1012, reason="Gemini Live connection ended; reconnect")
+                        except Exception:
+                            pass
                 tasks = [asyncio.create_task(client_to_gemini()), asyncio.create_task(gemini_to_client())]
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in pending:
