@@ -41,16 +41,16 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 </aside></div><div class="footer">Mokivo runs only with the permissions and API access you grant. No hidden Instagram access.</div>
 </div>
 <script>
-(()=>{const $=id=>document.getElementById(id),chat=$('chat'),input=$('command');let busy=false,recognition=null,listening=false,seenEvents=new Set();
+(()=>{const $=id=>document.getElementById(id),chat=$('chat'),input=$('command');let busy=false,recognition=null,listening=false,seenEvents=new Set(),conversation=[];
 function bubble(text,who='jarvis'){const el=document.createElement('div');el.className='bubble '+who;const label=document.createElement('small');label.textContent=who==='user'?'YOU':'JARVIS';el.append(label,document.createTextNode(text));chat.append(el);chat.scrollTop=chat.scrollHeight;return el}
 function speak(text){/* Gemini Live supplies native speech; browser TTS intentionally disabled. */}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data={};try{data=await r.json()}catch(e){}if(!r.ok)throw new Error(data.detail||'Request failed');return data}
 function renderApprovals(items){const root=$('approvals');root.innerHTML='';if(!items.length){root.textContent='No pending approvals.';return;}items.forEach(item=>{const card=document.createElement('div');card.className='event wait';card.style.display='block';card.style.padding='10px 0';const who=document.createElement('strong');who.textContent='@'+(item.username||'unknown');const comment=document.createElement('div');comment.className='muted';comment.style.margin='4px 0';comment.textContent=item.comment_text||'';const reason=document.createElement('div');reason.className='muted';reason.textContent=item.reason||'Needs review';const reply=document.createElement('div');reply.style.margin='7px 0';reply.textContent='Suggested reply: '+(item.suggested_reply||'No draft');const actions=document.createElement('div');actions.className='actionrow';const approve=document.createElement('button');approve.className='action';approve.textContent='Approve & send';approve.disabled=!item.suggested_reply;approve.addEventListener('click',async()=>{if(!confirm('This will publish the suggested public reply to Instagram. Send it?'))return;approve.disabled=true;try{const result=await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'approve'});addEvent(result.message||'Reply sent.');await refresh();}catch(e){addEvent(e.message,'error');approve.disabled=false;}});const reject=document.createElement('button');reject.className='action';reject.textContent='Reject';reject.addEventListener('click',async()=>{try{await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'reject'});addEvent('Comment approval rejected.');await refresh();}catch(e){addEvent(e.message,'error');}});actions.append(approve,reject);card.append(who,comment,reason,reply,actions);root.append(card);});}
 function addEvent(text,type=''){const el=document.createElement('div');el.className='event '+type;const dot=document.createElement('i'),span=document.createElement('span');span.textContent=text;el.append(dot,span);$('activity').prepend(el);while($('activity').children.length>5)$('activity').lastChild.remove()}
 async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';$('dmBotState').textContent=d.bot_paused?'Paused':'On';$('publicState').textContent=d.public_replies?'On':'Off';renderApprovals(d.approvals||[]);(d.events||[]).forEach(x=>{const key=x.status+'|'+x.summary;if(!seenEvents.has(key)){seenEvents.add(key);addEvent(x.summary,x.status==='error'?'error':'');}});}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
-async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';
+async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';const history=conversation.slice(-8);conversation.push({role:'user',text});
 try{
- const plan=await api('/api/jarvis/agent',{text});
+ const plan=await api('/api/jarvis/agent',{text,history});
  if(plan.confirmation_required){
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
      const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
@@ -58,7 +58,7 @@ try{
      addEvent(answer);
    }else answer='Cancelled. Nothing was changed.';
  }else answer=plan.reply||'I am listening. Tell me a little more about what you want.';
- bubble(answer);
+ bubble(answer);conversation.push({role:'assistant',text:answer});if(conversation.length>12)conversation=conversation.slice(-12);
  await refresh();
 }catch(e){answer='I could not complete that: '+e.message;bubble(answer);addEvent(answer,'error');}
 finally{busy=false;$('send').disabled=false;$('systemStatus').classList.remove('busy');input.focus();}
@@ -243,13 +243,20 @@ Rules:
 - Never claim a change has happened. Actions are proposals only.
 - Keep reply concise, warm and conversational. No Markdown tables.
 - Do not propose unsupported actions or arbitrary code/URLs/SQL."""
-        prompt = "Conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\nUser: " + user_text
+        history = body.get("history") if isinstance(body.get("history"), list) else []
+        contents = []
+        for turn in history[-8:]:
+            if not isinstance(turn, dict): continue
+            role = "model" if turn.get("role") == "assistant" else "user"
+            turn_text = str(turn.get("text") or "").strip()[:1200]
+            if turn_text: contents.append({"role": role, "parts": [{"text": turn_text}]})
+        contents.append({"role": "user", "parts": [{"text": "Current conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\\nUser: " + user_text}]})
         try:
             response = httpx.post(
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
                 params={"key": api_key},
                 json={"systemInstruction":{"parts":[{"text":system}]},
-                      "contents":[{"role":"user","parts":[{"text":prompt}]}],
+                      "contents":contents,
                       "generationConfig":{"responseMimeType":"application/json","temperature":0.2}},
                 timeout=25,
             )
