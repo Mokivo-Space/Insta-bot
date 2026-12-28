@@ -12,8 +12,7 @@ def test_jarvis_quick_controls_call_real_settings_apis():
     source = Path("jarvis_hub.py").read_text()
     assert "api('/api/comments/settings',{comments_enabled:true})" in source
     assert "api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true})" in source
-    assert "api('/api/jarvis/settings',{bot_paused:true})" in source
-    assert "api('/api/automation/settings',{enabled:false})" in source
+    assert "api('/api/jarvis/settings',{bot_paused:true,automation_enabled:false})" in source
     assert "async function runQuickCommand" in source
 
 
