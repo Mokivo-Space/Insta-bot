@@ -1,0 +1,225 @@
+package com.mokivo.livewatch
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
+import android.hardware.display.VirtualDisplay
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.ImageReader
+import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.IBinder
+import android.util.Base64
+import android.util.DisplayMetrics
+import android.view.WindowManager
+import androidx.core.app.NotificationCompat
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.max
+import kotlin.math.min
+
+class LiveWatchService : Service() {
+    companion object {
+        const val ACTION_START = "com.mokivo.livewatch.START"
+        const val ACTION_STOP = "com.mokivo.livewatch.STOP"
+        const val EXTRA_TICKET = "ticket"
+        const val EXTRA_RESULT_CODE = "resultCode"
+        const val EXTRA_PROJECTION_DATA = "projectionData"
+        private const val CHANNEL = "mokivo_live_watch"
+        private const val NOTIFICATION_ID = 91
+    }
+
+    private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private var socket: WebSocket? = null
+    private var projection: MediaProjection? = null
+    private var display: VirtualDisplay? = null
+    private var reader: ImageReader? = null
+    private var captureThread: HandlerThread? = null
+    private var captureHandler: Handler? = null
+    private var recorder: AudioRecord? = null
+    private var audioTrack: AudioTrack? = null
+    private var audioThread: Thread? = null
+    private val running = AtomicBoolean(false)
+    private val frameBusy = AtomicBoolean(false)
+    private var lastFrameMs = 0L
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) { stopEverything(); return START_NOT_STICKY }
+        if (intent?.action == ACTION_START && !running.get()) {
+            createChannel()
+            startForeground(NOTIFICATION_ID, notification())
+            val ticket = intent.getStringExtra(EXTRA_TICKET).orEmpty()
+            val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+            val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
+            if (ticket.isBlank() || data == null) { stopEverything(); return START_NOT_STICKY }
+            startSession(ticket, code, data)
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = getSystemService(NotificationManager::class.java)
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Jarvis Live Watch", NotificationManager.IMPORTANCE_LOW))
+        }
+    }
+
+    private fun notification(): Notification {
+        val stop = Intent(this, LiveWatchService::class.java).setAction(ACTION_STOP)
+        val pending = android.app.PendingIntent.getService(this, 92, stop, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
+        return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle("Jarvis is watching with you").setContentText("Screen and microphone are being shared. Tap Stop to end.")
+            .setOngoing(true).addAction(android.R.drawable.ic_media_pause, "Stop", pending).build()
+    }
+
+    private fun startSession(ticket: String, resultCode: Int, data: Intent) {
+        running.set(true)
+        val wsUrl = "wss://mokivo-ai-test.onrender.com/api/jarvis/live?ticket=" + ticket
+        socket = client.newWebSocket(Request.Builder().url(wsUrl).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                val setup = JSONObject().put("setup", JSONObject()
+                    .put("model", "models/gemini-2.5-flash-native-audio-preview-12-2025")
+                    .put("generationConfig", JSONObject().put("responseModalities", org.json.JSONArray().put("AUDIO"))
+                        .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", "Aoede")))))
+                    .put("systemInstruction", JSONObject().put("parts", org.json.JSONArray().put(JSONObject().put("text",
+                        "You are Jarvis, the user's funny, natural co-watching friend. React to what is on screen like a real friend; laugh and chat casually, and do not turn every Reel into marketing advice. Understand Hindi, Hinglish and English. When a visual style looks useful, ask before remembering it. Never claim to save a reference unless the user approves."))))
+                    .put("inputAudioTranscription", JSONObject()).put("outputAudioTranscription", JSONObject()))
+                webSocket.send(setup.toString())
+                startCapture(resultCode, data)
+                startMicrophone()
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) { handleGeminiMessage(text) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { stopEverything() }
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { stopEverything() }
+        })
+    }
+
+    private fun startCapture(resultCode: Int, data: Intent) {
+        val metrics = DisplayMetrics()
+        @Suppress("DEPRECATION") (getSystemService(WINDOW_SERVICE) as WindowManager).defaultDisplay.getRealMetrics(metrics)
+        val scale = min(1f, 512f / max(metrics.widthPixels, metrics.heightPixels))
+        val width = max(1, (metrics.widthPixels * scale).toInt() / 2 * 2)
+        val height = max(1, (metrics.heightPixels * scale).toInt() / 2 * 2)
+        captureThread = HandlerThread("mokivo-frame-capture").also { it.start() }
+        captureHandler = Handler(captureThread!!.looper)
+        reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 2)
+        reader?.setOnImageAvailableListener({ source ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!running.get() || now - lastFrameMs < 1000 || !frameBusy.compareAndSet(false, true)) {
+                source.acquireLatestImage()?.close()
+                return@setOnImageAvailableListener
+            }
+            val image = source.acquireLatestImage() ?: run { frameBusy.set(false); return@setOnImageAvailableListener }
+            lastFrameMs = now
+            try {
+                val plane = image.planes[0]
+                val buffer = plane.buffer
+                val pixelStride = plane.pixelStride
+                val rowStride = plane.rowStride
+                val rowPadding = rowStride - pixelStride * width
+                val paddedWidth = width + rowPadding / pixelStride
+                val padded = Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888)
+                padded.copyPixelsFromBuffer(buffer)
+                val bitmap = Bitmap.createBitmap(padded, 0, 0, width, height)
+                val bytes = ByteArrayOutputStream()
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
+                val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
+                    JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))))
+                if (running.get() && socket?.send(payload.toString()) != true) frameBusy.set(false)
+                bitmap.recycle(); padded.recycle()
+            } catch (_: Exception) { frameBusy.set(false) }
+            finally { image.close() }
+        }, captureHandler)
+        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        projection = manager.getMediaProjection(resultCode, data)
+        projection?.registerCallback(object : MediaProjection.Callback() { override fun onStop() { stopEverything() } }, captureHandler)
+        display = projection?.createVirtualDisplay("MokivoLiveWatch", width, height, metrics.densityDpi,
+            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, captureHandler)
+    }
+
+    private fun startMicrophone() {
+        val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val bufferSize = max(minBuffer, 6400)
+        recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, bufferSize)
+        if (recorder?.state != AudioRecord.STATE_INITIALIZED) { stopEverything(); return }
+        recorder?.startRecording()
+        audioThread = Thread({
+            val buffer = ShortArray(2048)
+            while (running.get()) {
+                val count = recorder?.read(buffer, 0, buffer.size) ?: -1
+                if (count > 0) {
+                    val bytes = ByteBuffer.allocate(count * 2).asShortBuffer().apply { put(buffer, 0, count) }.let {
+                        val out = ByteArray(count * 2); ByteBuffer.wrap(out).asShortBuffer().put(buffer, 0, count); out
+                    }
+                    val packet = JSONObject().put("realtimeInput", JSONObject().put("audio",
+                        JSONObject().put("mimeType", "audio/pcm;rate=16000").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))))
+                    socket?.send(packet.toString())
+                }
+            }
+        }, "mokivo-mic").also { it.start() }
+    }
+
+    private fun handleGeminiMessage(raw: String) {
+        try {
+            val content = JSONObject(raw).optJSONObject("serverContent") ?: return
+            val parts = content.optJSONObject("modelTurn")?.optJSONArray("parts") ?: return
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                val inline = part.optJSONObject("inlineData") ?: continue
+                if (!inline.optString("mimeType").startsWith("audio/pcm")) continue
+                val pcm = Base64.decode(inline.optString("data"), Base64.DEFAULT)
+                val shorts = ShortArray(pcm.size / 2)
+                ByteBuffer.wrap(pcm).asShortBuffer().get(shorts)
+                if (audioTrack == null) {
+                    audioTrack = AudioTrack.Builder().setAudioAttributes(android.media.AudioAttributes.Builder()
+                        .setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                        .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(24000).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                        .setBufferSizeInBytes(9600).setTransferMode(AudioTrack.MODE_STREAM).build().also { it.play() }
+                }
+                audioTrack?.write(shorts, 0, shorts.size)
+            }
+            if (content.optBoolean("turnComplete")) frameBusy.set(false)
+        } catch (_: Exception) { }
+    }
+
+    private fun stopEverything() {
+        if (!running.getAndSet(false) && projection == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
+        try { socket?.close(1000, "User stopped Live Watch") } catch (_: Exception) {}
+        socket = null
+        try { recorder?.stop() } catch (_: Exception) {}
+        recorder?.release(); recorder = null
+        try { audioTrack?.stop() } catch (_: Exception) {}
+        audioTrack?.release(); audioTrack = null
+        display?.release(); display = null
+        reader?.close(); reader = null
+        projection?.stop(); projection = null
+        captureThread?.quitSafely(); captureThread = null; captureHandler = null
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() { stopEverything(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+}
