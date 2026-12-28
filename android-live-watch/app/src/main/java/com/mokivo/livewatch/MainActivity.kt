@@ -105,6 +105,7 @@ class MainActivity : Activity() {
                     setRequestProperty("Content-Type", "application/json")
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("User-Agent", "Mokivo-Live-Watch-Android/1.1")
+                    setRequestProperty("X-Mokivo-Client", "android-live-watch")
                 }
                 connection.outputStream.use { it.write("{}".toByteArray()) }
                 val code = connection.responseCode
