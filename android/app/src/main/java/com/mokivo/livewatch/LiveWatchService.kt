@@ -284,7 +284,8 @@ class LiveWatchService : Service() {
             }
             if (saveApprovalPending && inputText.isNotBlank()) {
                 val negative = listOf("no", "nope", "nah", "nahi", "nahin", "not now", "don't save", "dont save", "skip", "mat karo")
-                    .any { inputText == it || inputText.startsWith("$it ") || inputText.contains(it) }
+                    .any { inputText == it || inputText.startsWith("$it ") } ||
+                    inputText.contains("don't") || inputText.contains("do not") || inputText.contains("but no")
                 val positive = listOf("yes", "yeah", "yep", "yup", "haan", "han", "ha", "sure", "go ahead", "do it", "save it", "learn this", "remember it", "please do", "okay", "ok", "theek hai", "kar do", "bilkul")
                     .any { inputText == it || inputText.startsWith("$it ") }
                 if (negative) {
