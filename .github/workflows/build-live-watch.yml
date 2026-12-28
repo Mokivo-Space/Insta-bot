@@ -10,6 +10,8 @@ on:
       - 'jarvis_hub.py'
       - 'instagram_oauth.py'
       - 'automation_engine.py'
+      - 'ai_studio.py'
+      - 'competitor_intel.py'
       - '.github/workflows/build-live-watch.yml'
 permissions:
   contents: read
@@ -29,7 +31,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check backend Python syntax
-        run: python -m py_compile main.py jarvis_hub.py instagram_oauth.py automation_engine.py
+        run: python -m py_compile main.py jarvis_hub.py instagram_oauth.py automation_engine.py ai_studio.py competitor_intel.py
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
