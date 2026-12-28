@@ -13,6 +13,7 @@ from fastapi.routing import APIRoute
 
 _BUCKETS = defaultdict(deque)
 _AUTH_FAILURES = defaultdict(deque)
+_AUTH_LOCKOUTS = {}
 _LOCK = Lock()
 _WINDOW = 60
 _AUTH_WINDOW = 600
@@ -126,13 +127,18 @@ def install_security_center(app, db, require_admin):
                 failures = _AUTH_FAILURES[key]
                 while failures and now - failures[0] > _AUTH_WINDOW:
                     failures.popleft()
-                if len(failures) >= 8:
+                lockout_until = _AUTH_LOCKOUTS.get(key, 0)
+                if lockout_until > now:
                     limited, reason = True, "authentication lockout"
+                elif lockout_until:
+                    _AUTH_LOCKOUTS.pop(key, None)
                 if len(_BUCKETS) > _MAX_BUCKETS:
                     for stale in list(_BUCKETS)[:_MAX_BUCKETS // 2]:
                         _BUCKETS.pop(stale, None)
                     for stale in list(_AUTH_FAILURES)[:_MAX_BUCKETS // 2]:
                         _AUTH_FAILURES.pop(stale, None)
+                    for stale in list(_AUTH_LOCKOUTS)[:_MAX_BUCKETS // 2]:
+                        _AUTH_LOCKOUTS.pop(stale, None)
         if limited:
             record("request_throttled", "medium", ip, "Rate limit triggered: " + reason + " for " + path)
             response = JSONResponse({"detail": "Too many requests. Wait a few minutes and try again."}, status_code=429)
@@ -142,7 +148,11 @@ def install_security_center(app, db, require_admin):
             if response.status_code == 401:
                 with _LOCK:
                     failures = _AUTH_FAILURES[key]
+                    while failures and now - failures[0] > _AUTH_WINDOW:
+                        failures.popleft()
                     failures.append(now)
+                    if len(failures) >= 8:
+                        _AUTH_LOCKOUTS[key] = now + _AUTH_WINDOW
                 record("authentication_failed", "medium", ip, "Unauthorized request to " + path)
             elif response.status_code == 403:
                 record("access_denied", "low", ip, "Forbidden request to " + path)
