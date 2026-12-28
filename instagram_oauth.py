@@ -199,8 +199,8 @@ def install_instagram_oauth(app, db, require_admin):
             active_id = str(active_rows[0][0]) if active_rows else ""
             if active_id:
                 db(
-                    "UPDATE instagram_accounts SET access_token=?,expires_at=?,updated_at=? WHERE account_id=?",
-                    (renewed, renewed_expiry, time.time(), active_id),
+                    "UPDATE instagram_accounts SET access_token=?,expires_at=?,updated_at=? WHERE access_token=?",
+                    (renewed, renewed_expiry, time.time(), token),
                 )
             set_runtime_token(renewed, renewed_expiry)
             print(
