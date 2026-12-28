@@ -2,14 +2,9 @@ import re
 from pathlib import Path
 
 MODULES = [
-    "main.py",
-    "jarvis_hub.py",
-    "ai_studio.py",
-    "automation_engine.py",
-    "competitor_intel.py",
-    "mokivo_comment_agent.py",
-    "mokivo_action_engine.py",
-    "instagram_oauth.py",
+    "main.py", "jarvis_hub.py", "ai_studio.py", "automation_engine.py",
+    "competitor_intel.py", "mokivo_comment_agent.py",
+    "mokivo_action_engine.py", "instagram_oauth.py",
 ]
 
 
@@ -26,12 +21,12 @@ def test_frontend_api_paths_have_matching_backend_routes():
     sources = {name: Path(name).read_text() for name in MODULES}
     all_source = "\n".join(sources.values())
     routes = set(re.findall(
-        r'@(?:app|router)\.(?:get|post|put|patch|delete|api_route)\(\s*["\\']([^"\\']+)',
+        r"@(?:app|router)\.(?:get|post|put|patch|delete|api_route)\(\s*['\"]([^'\"]+)",
         all_source,
     ))
     missing = []
     for name, source in sources.items():
-        paths = re.findall(r'(?:fetch|api)\(\s*["\\']([^"\\']+)', source)
+        paths = re.findall(r"(?:fetch|api)\(\s*['\"]([^'\"]+)", source)
         for path in paths:
             if not path.startswith("/"):
                 continue
@@ -50,10 +45,10 @@ def test_frontend_api_paths_have_matching_backend_routes():
 def test_non_submit_buttons_have_event_wiring():
     for name in MODULES:
         source = Path(name).read_text()
-        buttons = re.findall(r"<button\\b([^>]*)>", source, re.I)
+        buttons = re.findall(r"<button\b([^>]*)>", source, re.I)
         for attrs in buttons:
-            found = re.search(r'\\bid=["\\']([^"\\']+)["\\']', attrs)
-            if not found or re.search(r'\\btype=["\\']submit["\\']', attrs):
+            found = re.search(r"\bid=['\"]([^'\"]+)['\"]", attrs)
+            if not found or re.search(r"\btype=['\"]submit['\"]", attrs):
                 continue
             element_id = found.group(1)
             wired = (
