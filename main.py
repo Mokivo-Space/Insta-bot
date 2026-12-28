@@ -227,6 +227,14 @@ def handle(account_id, comment):
     if str(user.get("id", "")) == str(account_id):
         print("[comment-debug] skipped reason=own_account_comment", flush=True)
         return
+    active_rows, _ = db(
+        "SELECT value FROM settings WHERE name=?",
+        ("active_instagram_account_id",), True,
+    )
+    active_account_id = str(active_rows[0][0]) if active_rows and active_rows[0][0] else ""
+    if active_account_id and str(account_id or "") != active_account_id:
+        print("[comment-debug] skipped reason=non_active_account", flush=True)
+        return
     if setting("paused") == "1":
         print("[comment-debug] skipped reason=bot_paused", flush=True)
         return
