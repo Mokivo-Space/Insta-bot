@@ -147,10 +147,10 @@ class LiveWatchService : Service() {
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 55, bytes)
                 val payload = JSONObject().put("realtimeInput", JSONObject().put("video",
                     JSONObject().put("mimeType", "image/jpeg").put("data", Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP))))
-                if (running.get() && socket?.send(payload.toString()) != true) frameBusy.set(false)
+                if (running.get()) socket?.send(payload.toString())
                 bitmap.recycle(); padded.recycle()
-            } catch (_: Exception) { frameBusy.set(false) }
-            finally { image.close() }
+            } catch (_: Exception) { }
+            finally { image.close(); frameBusy.set(false) }
         }, captureHandler)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
@@ -171,9 +171,8 @@ class LiveWatchService : Service() {
             while (running.get()) {
                 val count = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (count > 0) {
-                    val bytes = ByteBuffer.allocate(count * 2).asShortBuffer().apply { put(buffer, 0, count) }.let {
-                        val out = ByteArray(count * 2); ByteBuffer.wrap(out).asShortBuffer().put(buffer, 0, count); out
-                    }
+                    val bytes = ByteArray(count * 2)
+                    ByteBuffer.wrap(bytes).asShortBuffer().put(buffer, 0, count)
                     val packet = JSONObject().put("realtimeInput", JSONObject().put("audio",
                         JSONObject().put("mimeType", "audio/pcm;rate=16000").put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))))
                     socket?.send(packet.toString())
