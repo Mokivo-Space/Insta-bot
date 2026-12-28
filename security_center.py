@@ -21,6 +21,7 @@ _MAX_BUCKETS = 5000
 
 
 # Original Mokivo Space WebGL sunset-to-moon ocean scene, adapted for app-wide use.
+# Original Mokivo Space WebGL sunset-to-moon ocean scene, adapted for app-wide use.
 MOKIVO_3D_SKY_SCRIPT = r"""<script id="mokivo-3d-sky">(()=>{const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
 // 3D sky: p goes 0 (sunset, sun) to 1 (night, moon) with scroll
 const cv=document.querySelector('.sky'),head=document.querySelector('header'),gl=cv&&cv.getContext('webgl',{antialias:false});
@@ -116,6 +117,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!still)re
 addEventListener('scroll',()=>{if(head)head.classList.toggle('scrolled',scrollY>30);if(still)draw(0)},{passive:true});
 if(still){draw(0);addEventListener('resize',()=>draw(0))}else requestAnimationFrame(tick);
 })();</script>"""
+
 
 SECURITY_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090609"><title>Mokivo · Security Center</title>
 <style>
