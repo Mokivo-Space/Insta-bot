@@ -191,7 +191,18 @@ def install_instagram_oauth(app, db, require_admin):
             if lifetime <= 0:
                 print("[instagram-oauth] token_refresh_failed reason=missing_expiry", flush=True)
                 return
-            set_runtime_token(renewed, time.time() + lifetime)
+            renewed_expiry = time.time() + lifetime
+            active_rows, _ = db(
+                "SELECT value FROM settings WHERE name=?",
+                ("active_instagram_account_id",), True,
+            )
+            active_id = str(active_rows[0][0]) if active_rows else ""
+            if active_id:
+                db(
+                    "UPDATE instagram_accounts SET access_token=?,expires_at=?,updated_at=? WHERE account_id=?",
+                    (renewed, renewed_expiry, time.time(), active_id),
+                )
+            set_runtime_token(renewed, renewed_expiry)
             print(
                 "[instagram-oauth] token_refresh_success "
                 f"expires_in_days={max(1, round(lifetime / 86400))}",
