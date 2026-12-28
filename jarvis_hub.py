@@ -125,10 +125,33 @@ async function runLearning(){
   learn.disabled=false;learn.textContent='Learn now';
  }
 }
-document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>{
- if((b.dataset.command||'').toLowerCase().startsWith('analyse my latest reel performance'))runLearning();
- else runCommand(b.dataset.command);
-}));
+async function runQuickCommand(command,button){
+ const value=(command||'').trim().toLowerCase();
+ if(value.startsWith('analyse my latest reel performance')){runLearning();return;}
+ if(value==='show my automation status'){await refresh();addEvent('System status refreshed.');return;}
+ if(busy)return;
+ const original=button?.textContent||'';
+ if(button)button.disabled=true;
+ try{
+  if(value==='enable comment monitoring'){
+   await api('/api/comments/settings',{comments_enabled:true});
+   addEvent('Comment monitoring enabled. New comments will be reviewed and risky ones held for approval.');
+  }else if(value==='enable automatic replies'){
+   if(!confirm('Enable AI-reviewed automatic public replies? Risky or uncertain comments will still be held for your approval.'))return;
+   await api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true});
+   addEvent('AI-reviewed automatic replies enabled. Risky comments remain approval-gated.');
+  }else if(value==='pause automation'){
+   await api('/api/jarvis/settings',{bot_paused:true});
+   await api('/api/automation/settings',{enabled:false});
+   addEvent('Automation paused. No new scheduled learning cycle will run.');
+  }else{
+   runCommand(command);return;
+  }
+  await refresh();
+ }catch(e){addEvent('Control action failed: '+e.message,'error');}
+ finally{if(button){button.disabled=false;button.textContent=original;}}
+}
+document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runQuickCommand(b.dataset.command,b)));
 $('learnNow').addEventListener('click',runLearning);
 $('refresh').addEventListener('click',refresh);
 let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null,selectedReferenceImages=[],selectedReferenceVideoFrames=[],referenceVideoMeta=null,referenceVideoUrl=null;
