@@ -27,6 +27,7 @@ class MainActivity : android.app.Activity() {
     private var pendingReferenceTicket: String? = null
     private val projectionRequest = 701
     private val micRequest = 702
+    private val notificationRequest = 703
     private val baseUrl = "https://mokivo-ai-test.onrender.com"
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,9 +74,9 @@ class MainActivity : android.app.Activity() {
                 }
                 pendingTicket = data.getString("ticket")
                 pendingReferenceTicket = data.getString("referenceTicket")
-                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), micRequest)
-                } else requestProjection()
+                if (android.os.Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.POST_NOTIFICATIONS), notificationRequest)
+                } else requestMicrophoneOrProjection()
             } catch (_: Exception) { Toast.makeText(this@MainActivity, "Could not read the Jarvis session ticket.", Toast.LENGTH_LONG).show() }
         } }
     }
@@ -91,10 +92,19 @@ class MainActivity : android.app.Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == micRequest) {
+        if (requestCode == notificationRequest) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) requestMicrophoneOrProjection()
+            else { pendingTicket = null; pendingReferenceTicket = null; Toast.makeText(this, "Allow notifications so the persistent Live Watch Stop control stays visible.", Toast.LENGTH_LONG).show() }
+        } else if (requestCode == micRequest) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) requestProjection()
             else { pendingTicket = null; pendingReferenceTicket = null; Toast.makeText(this, "Microphone permission is needed for natural conversation.", Toast.LENGTH_LONG).show() }
         }
+    }
+
+    private fun requestMicrophoneOrProjection() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), micRequest)
+        } else requestProjection()
     }
 
     @Deprecated("Uses the platform MediaProjection consent activity")
