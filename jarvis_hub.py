@@ -16,7 +16,7 @@ PAGE = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#151b1a"><title>Mokivo · Jarvis</title>
+<meta name="theme-color" content="#09070a"><title>Mokivo · Jarvis</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <style>
 :root{color-scheme:dark;--bg:#111715;--panel:#19211e;--panel2:#202a26;--line:#303d37;--ink:#edf2ee;--muted:#a0afa5;--mint:#9cc7ad;--mint2:#c5dfcc;--warn:#e6c38a;--red:#df9993}
@@ -26,6 +26,28 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@keyframes pulse{50%{opacity:.45}}.busy .dot{animation:pulse 1s infinite}
 @media(max-width:760px){.shell{padding:13px 11px 28px}.grid{grid-template-columns:1fr}.hero{padding:20px}.chat{min-height:230px;max-height:420px}.status{font-size:10px}.top{margin-bottom:14px}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+
+/* Mokivo red/black identity */
+:root{color-scheme:dark;--bg:#09070a;--panel:#160d11;--panel2:#211117;--line:#48202b;--ink:#fff0f2;--muted:#b8a5aa;--mint:#ff405b;--mint2:#ffd3da;--warn:#ffc078;--red:#ff7182}
+html,body{background-color:#09070a}
+body{background-image:radial-gradient(ellipse at 50% -18%,#64132688,transparent 57%),radial-gradient(ellipse at 100% 35%,#310b1880,transparent 46%),linear-gradient(145deg,#08070a,#12090e 52%,#08070a);background-size:150% 150%;animation:emberShift 18s ease-in-out infinite}
+.hero{background:linear-gradient(125deg,#310d18,#170b10 52%,#260b15);background-size:220% 220%;border-color:#682536;box-shadow:0 18px 50px #0008,0 0 28px #d51e4430;animation:rise .45s ease both,emberShift 12s ease-in-out infinite}
+.hero:after{border-color:#ff536a38;box-shadow:0 0 0 25px #ff536a12,0 0 0 55px #ff536a0a,0 0 42px #ff304c24;animation:redPulse 4s ease-in-out infinite}
+.eyebrow,.status{color:#ffb5c0}.status{border-color:#6b2635;background:#1b0c12}
+.dot{background:#ff405b;box-shadow:0 0 0 4px #ff405b22,0 0 14px #ff405b88;animation:redPulse 2.4s ease-in-out infinite}
+.panel{background:linear-gradient(145deg,#1b1015,#120b0f 75%);border-color:#48202b;box-shadow:0 10px 28px #0004}
+.bubble.jarvis{background:linear-gradient(135deg,#2a111a,#1b0d12);border-color:#642536}
+.bubble.user{background:linear-gradient(135deg,#681b30,#3b101d);color:#fff5f6}
+.composer,.reference-panel{background:#110a0e!important;border-color:#5b2634!important}
+.iconbtn,.action,.quick button{background:linear-gradient(135deg,#32131e,#1d0d13);border-color:#572333;color:#ffd2d9}
+.send{background:linear-gradient(110deg,#ff304f,#c91439);border-color:#ff536b;color:#fff;font-weight:800;box-shadow:0 0 18px #f52b4b45}
+.iconbtn:hover,.send:hover,.action:hover{border-color:#ff6378;box-shadow:0 0 18px #ff304c35}
+.metric{border-bottom-color:#3c1d27}.event i{background:#ff405b}
+.mark{border-color:#6b2635;box-shadow:0 0 16px #ff304c25}
+@keyframes emberShift{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+@keyframes redPulse{0%,100%{opacity:1;filter:drop-shadow(0 0 2px #ff405b)}50%{opacity:.72;filter:drop-shadow(0 0 9px #ff405b)}}
+@media(prefers-reduced-motion:reduce){body,.hero,.hero:after,.dot{animation:none!important}}
+
 </style></head>
 <body><div class="shell">
 <header class="top"><div class="brand"><div class="mark"><img src="https://mokivo-space.github.io/Mokivo-space1/img/logo.webp" alt="Mokivo logo"></div><div><h1>Mokivo</h1><p>Personal Instagram operations assistant</p></div></div><div class="status" id="systemStatus"><i class="dot"></i><span>Connecting</span></div></header>
