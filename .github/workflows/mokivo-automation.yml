@@ -1,1 +1,55 @@
+name: Mokivo Instagram Automation
 
+on:
+  schedule:
+    # 9:00 AM and 9:00 PM India time (UTC is 5 hours 30 minutes behind).
+    - cron: "30 3,15 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mokivo-instagram-automation
+  cancel-in-progress: false
+
+jobs:
+  run-automation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check whether Mokivo automation is enabled
+        id: status
+        env:
+          MOKIVO_ADMIN_KEY: ${{ secrets.MOKIVO_ADMIN_KEY }}
+        run: |
+          if [ -z "$MOKIVO_ADMIN_KEY" ]; then
+            echo "::error::Add the MOKIVO_ADMIN_KEY repository secret before running this workflow."
+            exit 1
+          fi
+          curl --fail-with-body --silent --show-error \
+            --retry 5 --retry-all-errors --retry-delay 15 --max-time 120 \
+            --user "admin:${MOKIVO_ADMIN_KEY}" \
+            "https://mokivo-ai-test.onrender.com/api/automation/status" \
+            -o /tmp/mokivo-status.json
+          python - <<'PY'
+          import json, os
+          with open("/tmp/mokivo-status.json", encoding="utf-8") as f:
+              data = json.load(f)
+          enabled = bool(data.get("enabled"))
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"enabled={'true' if enabled else 'false'}\n")
+          print("Mokivo automation is enabled." if enabled else "Mokivo automation is paused; skipping.")
+          PY
+
+      - name: Run Mokivo automation cycle
+        if: steps.status.outputs.enabled == 'true'
+        env:
+          MOKIVO_ADMIN_KEY: ${{ secrets.MOKIVO_ADMIN_KEY }}
+        run: |
+          curl --fail-with-body --silent --show-error \
+            --retry 5 --retry-all-errors --retry-delay 15 --max-time 180 \
+            --user "admin:${MOKIVO_ADMIN_KEY}" \
+            -H "Content-Type: application/json" \
+            -X POST "https://mokivo-ai-test.onrender.com/api/automation/run" \
+            -d '{}'
