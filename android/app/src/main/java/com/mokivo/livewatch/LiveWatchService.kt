@@ -11,6 +11,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.ImageReader
@@ -48,6 +49,7 @@ class LiveWatchService : Service() {
         const val ACTION_LEARN = "com.mokivo.livewatch.LEARN"
         const val EXTRA_TICKET = "ticket"
         const val EXTRA_REFERENCE_TICKET = "referenceTicket"
+        const val EXTRA_INCLUDE_REEL_AUDIO = "includeReelAudio"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_PROJECTION_DATA = "projectionData"
         private const val CHANNEL = "mokivo_live_watch"
@@ -64,6 +66,8 @@ class LiveWatchService : Service() {
     private var captureThread: HandlerThread? = null
     private var captureHandler: Handler? = null
     private var recorder: AudioRecord? = null
+    private var playbackRecorder: AudioRecord? = null
+    private var includeReelAudio = false
     private var audioTrack: AudioTrack? = null
     private var audioThread: Thread? = null
     private val running = AtomicBoolean(false)
@@ -79,6 +83,7 @@ class LiveWatchService : Service() {
             if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIFICATION_ID, notification())
             val ticket = intent.getStringExtra(EXTRA_TICKET).orEmpty()
             referenceTicket = intent.getStringExtra(EXTRA_REFERENCE_TICKET)
+            includeReelAudio = intent.getBooleanExtra(EXTRA_INCLUDE_REEL_AUDIO, false)
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
             if (ticket.isBlank() || referenceTicket.isNullOrBlank() || data == null) { stopEverything(); return START_NOT_STICKY }
@@ -100,7 +105,7 @@ class LiveWatchService : Service() {
         val learn = Intent(this, LiveWatchService::class.java).setAction(ACTION_LEARN)
         val learnPending = android.app.PendingIntent.getService(this, 93, learn, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
-            .setContentTitle("Jarvis is watching with you").setContentText("Tap Learn this only when you approve saving the current Reel as a reference.")
+            .setContentTitle("Jarvis is watching with you").setContentText(if (includeReelAudio) "Screen, microphone and Instagram audio are shared. Tap Stop to end." else "Screen and microphone are shared. Instagram audio is off.")
             .setOngoing(true).addAction(android.R.drawable.ic_menu_save, "Learn this", learnPending)
             .addAction(android.R.drawable.ic_media_pause, "Stop", pending).build()
     }
@@ -166,9 +171,34 @@ class LiveWatchService : Service() {
         }, captureHandler)
         val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projection = manager.getMediaProjection(resultCode, data)
+        if (includeReelAudio && Build.VERSION.SDK_INT >= 29) startInstagramAudioCapture()
         projection?.registerCallback(object : MediaProjection.Callback() { override fun onStop() { stopEverything() } }, captureHandler)
         display = projection?.createVirtualDisplay("MokivoLiveWatch", width, height, metrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader?.surface, null, captureHandler)
+    }
+
+    private fun startInstagramAudioCapture() {
+        try {
+            val instagramUid = packageManager.getApplicationInfo("com.instagram.android", 0).uid
+            val config = AudioPlaybackCaptureConfiguration.Builder(projection!!)
+                .addMatchingUid(instagramUid)
+                .addMatchingUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                .build()
+            val format = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(16000).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+            val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            playbackRecorder = AudioRecord.Builder().setAudioPlaybackCaptureConfig(config)
+                .setAudioFormat(format).setBufferSizeInBytes(max(6400, minBuffer)).build()
+            if (playbackRecorder?.state == AudioRecord.STATE_INITIALIZED) playbackRecorder?.startRecording()
+            else {
+                playbackRecorder?.release(); playbackRecorder = null
+                updateNotification("Instagram does not allow audio capture here. Screen and mic sharing continue.")
+            }
+        } catch (_: Exception) {
+            try { playbackRecorder?.release() } catch (_: Exception) { }
+            playbackRecorder = null
+            updateNotification("Instagram audio capture is unavailable. Screen and mic sharing continue.")
+        }
     }
 
     private fun startMicrophone() {
@@ -180,9 +210,12 @@ class LiveWatchService : Service() {
         recorder?.startRecording()
         audioThread = Thread({
             val buffer = ShortArray(2048)
+            val reelAudio = ShortArray(2048)
             while (running.get()) {
                 val count = recorder?.read(buffer, 0, buffer.size) ?: -1
                 if (count > 0) {
+                    val reelCount = playbackRecorder?.read(reelAudio, 0, min(count, reelAudio.size), AudioRecord.READ_NON_BLOCKING) ?: 0
+                    for (i in 0 until reelCount) buffer[i] = ((buffer[i].toInt() + reelAudio[i].toInt()) / 2).toShort()
                     val bytes = ByteArray(count * 2)
                     ByteBuffer.wrap(bytes).asShortBuffer().put(buffer, 0, count)
                     val packet = JSONObject().put("realtimeInput", JSONObject().put("audio",
@@ -268,6 +301,8 @@ class LiveWatchService : Service() {
         socket = null
         try { recorder?.stop() } catch (_: Exception) {}
         recorder?.release(); recorder = null
+        try { playbackRecorder?.stop() } catch (_: Exception) { }
+        playbackRecorder?.release(); playbackRecorder = null
         try { audioTrack?.stop() } catch (_: Exception) {}
         audioTrack?.release(); audioTrack = null
         display?.release(); display = null
