@@ -690,7 +690,7 @@ async def campaign_save(request: Request, _: bool = Depends(require_admin)):
 
 @app.get("/api/posts")
 def list_posts(_: bool = Depends(require_admin)):
-    """Fetch recent media from the connected Instagram account and merge saved switches."""
+    """Fetch recent media for the selected connected Instagram account and merge saved switches."""
     try:
         account_response = httpx.get(
             f"{API}/me/assigned_instagram_accounts", headers=AUTH,
