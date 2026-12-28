@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 
 MODULES = [
-    "main.py", "jarvis_hub.py", "ai_studio.py", "automation_engine.py",
+    "main.py", "jarvis_hub.py", "ai_studio.py", "automation_engine.py", "security_center.py",
     "competitor_intel.py", "mokivo_comment_agent.py",
     "mokivo_action_engine.py", "instagram_oauth.py",
 ]
