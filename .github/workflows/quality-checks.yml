@@ -23,7 +23,7 @@ jobs:
         run: python -m compileall -q .
       - name: Test Security Center
         run: pytest -q tests/test_security_center.py
-      - name: Check Security Center browser JavaScript
+      - name: Check browser JavaScript across Mokivo modules
         run: |
           python - <<'PY'
           import pathlib, re, subprocess, tempfile
@@ -31,7 +31,7 @@ jobs:
           checked = 0
           for name in files:
               source = pathlib.Path(name).read_text()
-              blocks = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", source, re.S)
+              blocks = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>", source, re.S)
               for index, block in enumerate(blocks):
                   path = pathlib.Path(tempfile.gettempdir()) / f"mokivo-{name.replace('.py','')}-{index}.js"
                   path.write_text(block)
