@@ -3,6 +3,7 @@ package com.mokivo.livewatch
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -62,20 +63,30 @@ class MainActivity : android.app.Activity() {
             }
             loadUrl("$baseUrl/jarvis")
         }
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 8, 12, 10)
+            setBackgroundColor(android.graphics.Color.rgb(9, 7, 10))
+        }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
         val audioOption = CheckBox(this).apply {
             text = "Also let Jarvis hear Instagram Reel audio (optional)"
             isChecked = false
             setTextColor(android.graphics.Color.WHITE)
+            buttonTintList = ColorStateList.valueOf(android.graphics.Color.rgb(238, 36, 67))
             setOnCheckedChangeListener { _, checked -> includeReelAudio = checked }
         }
         root.addView(audioOption, LinearLayout.LayoutParams(-1, -2))
         val watch = Button(this).apply {
             text = "▶  Watch Reels with Jarvis"
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = ColorStateList.valueOf(android.graphics.Color.rgb(194, 18, 52))
+            minHeight = 52
             setOnClickListener { requestTicket() }
         }
         root.addView(watch, LinearLayout.LayoutParams(-1, -2))
+        window.statusBarColor = android.graphics.Color.rgb(9, 7, 10)
+        window.navigationBarColor = android.graphics.Color.rgb(9, 7, 10)
         setContentView(root)
     }
 
