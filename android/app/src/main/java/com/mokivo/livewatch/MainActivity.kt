@@ -10,6 +10,10 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.webkit.HttpAuthHandler
+import android.widget.EditText
+import android.text.InputType
+import android.app.AlertDialog
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -32,7 +36,20 @@ class MainActivity : android.app.Activity() {
             settings.mediaPlaybackRequiresUserGesture = false
             CookieManager.getInstance().setAcceptCookie(true)
             addJavascriptInterface(WatchBridge(), "MokivoNative")
-            webViewClient = object : WebViewClient() {}
+            webViewClient = object : WebViewClient() {
+                override fun onReceivedHttpAuthRequest(view: WebView?, handler: HttpAuthHandler, host: String, realm: String?) {
+                    val password = EditText(this@MainActivity).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; hint = "Mokivo test-service password" }
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("Sign in to Mokivo")
+                        .setMessage("Enter the admin password for the test service. It is used by this WebView's authenticated session.")
+                        .setView(password)
+                        .setNegativeButton("Cancel") { _, _ -> handler.cancel() }
+                        .setPositiveButton("Sign in") { _, _ ->
+                            val value = password.text?.toString().orEmpty()
+                            if (value.isNotBlank()) handler.proceed("admin", value) else handler.cancel()
+                        }.setOnCancelListener { handler.cancel() }.show()
+                }
+            }
             loadUrl("$baseUrl/jarvis")
         }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
