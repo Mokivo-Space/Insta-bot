@@ -101,7 +101,7 @@ class LiveWatchService : Service() {
         val learnPending = android.app.PendingIntent.getService(this, 93, learn, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("Jarvis is watching with you").setContentText("Tap Learn this only when you approve saving the current Reel as a reference.")
-            .setOngoing(true).addAction(android.R.drawable.ic_media_save, "Learn this", learnPending)
+            .setOngoing(true).addAction(android.R.drawable.ic_menu_save, "Learn this", learnPending)
             .addAction(android.R.drawable.ic_media_pause, "Stop", pending).build()
     }
 
@@ -232,7 +232,7 @@ class LiveWatchService : Service() {
         if (!referenceTicket.isNullOrBlank()) {
             val learn = Intent(this, LiveWatchService::class.java).setAction(ACTION_LEARN)
             val learnPending = android.app.PendingIntent.getService(this, 93, learn, android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE)
-            builder.addAction(android.R.drawable.ic_media_save, "Learn this", learnPending)
+            builder.addAction(android.R.drawable.ic_menu_save, "Learn this", learnPending)
         }
         builder.addAction(android.R.drawable.ic_media_pause, "Stop", stopPending)
         nm.notify(NOTIFICATION_ID, builder.build())
