@@ -386,6 +386,21 @@ When reference images are provided, inspect them carefully. Extract only the req
             }
         image_parts = []
         saved_references = []
+        brief_lower = brief.lower()
+        wants_saved_style = any(term in brief_lower for term in ("saved reference", "saved style", "remembered style", "learned style", "style i saved", "reference i saved"))
+        if wants_saved_style:
+            try:
+                remembered, _ = db("SELECT id,image_base64,description,user_note FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 2", fetch=True)
+            except Exception:
+                remembered = []
+            for memory in remembered:
+                memory_data = str(memory[1] or "")
+                if not memory_data or len(memory_data) > 700000:
+                    continue
+                data_url = "data:image/jpeg;base64," + memory_data
+                image_parts.append({"type":"image_url","image_url":{"url":data_url}})
+                saved_references.append({"name":"Saved Live Watch reference " + str(memory[0]),"mime":"image/jpeg","data":data_url,"description":str(memory[2] or "")[:800]})
+            user["saved_live_watch_references"] = [{"description":str(memory[2] or "")[:800],"user_note":str(memory[3] or "")[:300]} for memory in remembered]
         for ref in reference_images + video_frames:
             if not isinstance(ref, dict):
                 continue
