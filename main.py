@@ -239,7 +239,33 @@ def handle(account_id, comment):
             dm_status = "sent" if response.is_success else f"failed: {response.text[:250]}"
         except httpx.HTTPError as exc:
             dm_status = f"failed: {type(exc).__name__}"
-    public_status = "off"
+        public_status = "off"
+
+    # Avoid duplicate replies if the AI comment agent already replied.
+    if comment.get("_mokivo_public_reply_handled"):
+        public_status = comment.get(
+            "_mokivo_public_reply_status", "handled"
+        )
+
+    elif setting("public_replies") == "1":
+        try:
+            public = httpx.post(
+                f"{API}/{comment_id}/replies",
+                headers=AUTH,
+                timeout=20,
+                data={
+                    "message": setting(
+                        "public_reply_message",
+                        "I've sent you a DM! Please check your inbox. 👋"
+                    )
+                }
+            )
+            public_status = (
+                "sent" if public.is_success
+                else f"failed: {public.text[:250]}"
+            )
+        except httpx.HTTPError as exc:
+            public_status = f"failed: {type(exc).__name__}"
     if setting("public_replies") == "1":
         try:
             public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20,
