@@ -64,27 +64,27 @@ try{
  }else if(/\b(show|list|view)\b/.test(q)&&/campaign/.test(q)){
    const d=await api('/api/jarvis/campaigns');answer=d.campaigns.length?d.campaigns.map(x=>x.keyword+' · '+(x.active?'active':'paused')+'\\n'+x.message).join('\\n\\n'):'No campaigns are configured.';
  }else if(/\b(add|create) campaign\b/i.test(text)){
-   const m=text.match(/(?:add|create) campaign\\s+([A-Za-z0-9_ -]{1,40})\\s*:\\s*([\\s\\S]+)/i);
+   const m=text.match(/(?:add|create) campaign\s+([A-Za-z0-9_ -]{1,40})\s*:\s*([\s\S]+)/i);
    if(!m)answer='Use: add campaign KEYWORD: your message';
    else if(!confirm('Add campaign '+m[1].trim().toUpperCase()+'? It may be used by your Instagram DM automation.'))answer='No campaign was added.';
    else{const d=await api('/api/jarvis/campaigns',{action:'add',keyword:m[1],message:m[2]});answer=d.message;}
  }else if(/\b(edit|update) campaign\b/i.test(text)){
-   const m=text.match(/(?:edit|update) campaign\\s+([A-Za-z0-9_ -]{1,40})\\s*:\\s*([\\s\\S]+)/i);
+   const m=text.match(/(?:edit|update) campaign\s+([A-Za-z0-9_ -]{1,40})\s*:\s*([\s\S]+)/i);
    if(!m)answer='Use: edit campaign KEYWORD: replacement message';
    else if(!confirm('Replace the saved message for campaign '+m[1].trim().toUpperCase()+'?'))answer='No campaign was changed.';
    else{const d=await api('/api/jarvis/campaigns',{action:'update',keyword:m[1],message:m[2]});answer=d.message;}
  }else if(/\b(enable|disable|pause|delete) campaign\b/i.test(text)){
-   const m=text.match(/(enable|disable|pause|delete) campaign\\s+([A-Za-z0-9_ -]{1,40})/i);
+   const m=text.match(/(enable|disable|pause|delete) campaign\s+([A-Za-z0-9_ -]{1,40})/i);
    if(!m)answer='Name the exact campaign keyword, e.g. disable campaign PRICE';
    else{const action=m[1].toLowerCase()==='pause'?'disable':m[1].toLowerCase();if(!confirm((action==='delete'?'Permanently delete':'Change')+' campaign '+m[2].trim().toUpperCase()+'?'))answer='No campaign was changed.';else{const d=await api('/api/jarvis/campaigns',{action,keyword:m[2]});answer=d.message;}}
  }else if(/\b(show|list|view)\b/.test(q)&&/posts|reels/.test(q)){
    const d=await api('/api/posts');answer=d.posts.length?d.posts.slice(0,20).map(x=>(x.enabled?'ON':'OFF')+' · '+x.media_type+' · '+x.post_id+' · '+(x.caption||'').slice(0,90)).join('\\n'):'No posts were returned by Instagram.';
  }else if(/\b(enable|disable) post\b/i.test(text)){
-   const m=text.match(/(enable|disable) post\\s+([A-Za-z0-9_:-]{3,100})/i);
+   const m=text.match(/(enable|disable) post\s+([A-Za-z0-9_:-]{3,100})/i);
    if(!m)answer='Use: enable post POST_ID or disable post POST_ID';
    else if(!confirm((m[1].toLowerCase()==='enable'?'Enable':'Disable')+' automation for post '+m[2]+'?'))answer='No post setting was changed.';
    else{const d=await api('/api/posts/'+encodeURIComponent(m[2])+'/toggle',{enabled:m[1].toLowerCase()==='enable'});answer='Post automation '+(d.enabled?'enabled':'disabled')+'.';}
- else if(/\b(enable|turn on|start)\b/.test(q)&&/comment|review/.test(q)){
+ }else if(/\b(enable|turn on|start)\b/.test(q)&&/comment|review/.test(q)){
    if(!confirm('Permission request: allow Mokivo to monitor incoming Instagram comments and hold risky comments for review? No replies are sent by enabling monitoring alone.')){answer='Permission not granted. Comment monitoring remains unchanged.';}else{const d=await api('/api/comments/settings',{comments_enabled:true});answer='Comment monitoring is enabled. Automatic replies remain '+(d.auto_replies_enabled?'on':'off')+'.';}
  }else if(/\b(enable|turn on|start)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
    if(!confirm('Permission request: allow AI to draft and automatically send low-risk public replies to Instagram comments? Risky or uncertain comments will still be held for approval.')){answer='Permission not granted. Automatic replies remain off.';}else{await api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true});answer='Automatic replies are enabled. Risky comments will be held for approval.';}
