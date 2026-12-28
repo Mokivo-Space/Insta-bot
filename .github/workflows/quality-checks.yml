@@ -27,11 +27,15 @@ jobs:
         run: |
           python - <<'PY'
           import pathlib, re, subprocess, tempfile
-          source = pathlib.Path("security_center.py").read_text()
-          blocks = re.findall(r"<script>(.*?)</script>", source, re.S)
-          assert blocks, "No browser scripts found"
-          for index, block in enumerate(blocks):
-              path = pathlib.Path(tempfile.gettempdir()) / f"mokivo-security-{index}.js"
-              path.write_text(block)
-              subprocess.run(["node", "--check", str(path)], check=True)
+          files = ["security_center.py", "jarvis_hub.py", "ai_studio.py", "automation_engine.py", "competitor_intel.py", "mokivo_comment_agent.py"]
+          checked = 0
+          for name in files:
+              source = pathlib.Path(name).read_text()
+              blocks = re.findall(r"<script(?:\\s[^>]*)?>(.*?)</script>", source, re.S)
+              for index, block in enumerate(blocks):
+                  path = pathlib.Path(tempfile.gettempdir()) / f"mokivo-{name.replace('.py','')}-{index}.js"
+                  path.write_text(block)
+                  subprocess.run(["node", "--check", str(path)], check=True)
+                  checked += 1
+          assert checked, "No browser scripts found"
           PY
