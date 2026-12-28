@@ -101,6 +101,8 @@ from ai_studio import install_ai_studio
 install_ai_studio(app, db, require_admin)
 from instagram_oauth import install_instagram_oauth
 install_instagram_oauth(app, db, require_admin)
+from competitor_intel import install_competitor_intel
+install_competitor_intel(app, db, require_admin)
 def admin_key(key):
     if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Wrong key")
