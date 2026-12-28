@@ -6,6 +6,7 @@ import secrets
 import time
 from urllib.parse import quote
 import websockets
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
@@ -49,67 +50,16 @@ function addEvent(text,type=''){const el=document.createElement('div');el.classN
 async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';$('dmBotState').textContent=d.bot_paused?'Paused':'On';$('publicState').textContent=d.public_replies?'On':'Off';renderApprovals(d.approvals||[]);(d.events||[]).forEach(x=>{const key=x.status+'|'+x.summary;if(!seenEvents.has(key)){seenEvents.add(key);addEvent(x.summary,x.status==='error'?'error':'');}});}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
 async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';
 try{
- const q=text.toLowerCase();
- if(/\b(script|reel script|hook|caption idea|make me a reel)\b/.test(q)){
-   const topic=text.replace(/^(jarvis[,: ]*)/i,'').trim()||'Create a fresh Reel based on my strongest recent performance patterns';
-   const d=await api('/api/ai/generate',{topic,kind:'Reel script + hook',language:'Natural Hindi',audience:'Indian Instagram audience',tone:'Engaging, natural and authentic',goal:'Improve watch time, shares and saves using actual account learning'});
-   answer=d.text+'\n\nI used the saved performance memory ('+d.learning_reels+' Reels).';
-   try{await api('/api/ai/drafts',{title:'Jarvis · '+topic.slice(0,90),content:d.text,kind:'Reel script + hook'});answer+='\n\nSaved this script to your content memory.';}catch(e){answer+='\n\nI could not save the draft: '+e.message;}
-   addEvent('Generated a script using current Reel memory.');
- }else if(/\b(learn|analyse|analyze|sync|refresh|study)\b/.test(q)){
-   const d=await api('/api/automation/run',{});
-   answer=d.message||'Learning run completed.';addEvent(answer);
- }else if(/\b(status|how are|system|health|working)\b/.test(q)){
-   const d=await api('/api/jarvis/status');answer='Here is the current status:\n• Reels in memory: '+d.reels+'\n• Competitor profiles tracked: '+d.competitors+'\n• Background learning: '+(d.learning_enabled?'scheduled':'paused')+'\n• Comment review: '+(d.comments_enabled?'on':'off')+'\n• Automatic replies: '+(d.auto_replies_enabled?'on':'off')+'\n• Jarvis automation: '+(d.automation_enabled?'on':'off')+'\n• Last run: '+(d.last_run||'not yet');
- }else if(/\b(show|list|view)\b/.test(q)&&/campaign/.test(q)){
-   const d=await api('/api/jarvis/campaigns');answer=d.campaigns.length?d.campaigns.map(x=>x.keyword+' · '+(x.active?'active':'paused')+'\\n'+x.message).join('\\n\\n'):'No campaigns are configured.';
- }else if(/\b(add|create) campaign\b/i.test(text)){
-   const m=text.match(/(?:add|create) campaign\s+([A-Za-z0-9_ -]{1,40})\s*:\s*([\s\S]+)/i);
-   if(!m)answer='Use: add campaign KEYWORD: your message';
-   else if(!confirm('Add campaign '+m[1].trim().toUpperCase()+'? It may be used by your Instagram DM automation.'))answer='No campaign was added.';
-   else{const d=await api('/api/jarvis/campaigns',{action:'add',keyword:m[1],message:m[2]});answer=d.message;}
- }else if(/\b(edit|update) campaign\b/i.test(text)){
-   const m=text.match(/(?:edit|update) campaign\s+([A-Za-z0-9_ -]{1,40})\s*:\s*([\s\S]+)/i);
-   if(!m)answer='Use: edit campaign KEYWORD: replacement message';
-   else if(!confirm('Replace the saved message for campaign '+m[1].trim().toUpperCase()+'?'))answer='No campaign was changed.';
-   else{const d=await api('/api/jarvis/campaigns',{action:'update',keyword:m[1],message:m[2]});answer=d.message;}
- }else if(/\b(enable|disable|pause|delete) campaign\b/i.test(text)){
-   const m=text.match(/(enable|disable|pause|delete) campaign\s+([A-Za-z0-9_ -]{1,40})/i);
-   if(!m)answer='Name the exact campaign keyword, e.g. disable campaign PRICE';
-   else{const action=m[1].toLowerCase()==='pause'?'disable':m[1].toLowerCase();if(!confirm((action==='delete'?'Permanently delete':'Change')+' campaign '+m[2].trim().toUpperCase()+'?'))answer='No campaign was changed.';else{const d=await api('/api/jarvis/campaigns',{action,keyword:m[2]});answer=d.message;}}
- }else if(/\b(show|list|view)\b/.test(q)&&/posts|reels/.test(q)){
-   const d=await api('/api/posts');answer=d.posts.length?d.posts.slice(0,20).map(x=>(x.enabled?'ON':'OFF')+' · '+x.media_type+' · '+x.post_id+' · '+(x.caption||'').slice(0,90)).join('\\n'):'No posts were returned by Instagram.';
- }else if(/\b(enable|disable) post\b/i.test(text)){
-   const m=text.match(/(enable|disable) post\s+([A-Za-z0-9_:-]{3,100})/i);
-   if(!m)answer='Use: enable post POST_ID or disable post POST_ID';
-   else if(!confirm((m[1].toLowerCase()==='enable'?'Enable':'Disable')+' automation for post '+m[2]+'?'))answer='No post setting was changed.';
-   else{const d=await api('/api/posts/'+encodeURIComponent(m[2])+'/toggle',{enabled:m[1].toLowerCase()==='enable'});answer='Post automation '+(d.enabled?'enabled':'disabled')+'.';}
- }else if(/\b(enable|turn on|start)\b/.test(q)&&/comment|review/.test(q)){
-   if(!confirm('Permission request: allow Mokivo to monitor incoming Instagram comments and hold risky comments for review? No replies are sent by enabling monitoring alone.')){answer='Permission not granted. Comment monitoring remains unchanged.';}else{const d=await api('/api/comments/settings',{comments_enabled:true});answer='Comment monitoring is enabled. Automatic replies remain '+(d.auto_replies_enabled?'on':'off')+'.';}
- }else if(/\b(enable|turn on|start)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
-   if(!confirm('Permission request: allow AI to draft and automatically send low-risk public replies to Instagram comments? Risky or uncertain comments will still be held for approval.')){answer='Permission not granted. Automatic replies remain off.';}else{await api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true});answer='Automatic replies are enabled. Risky comments will be held for approval.';}
- }else if(/\b(disable|turn off|stop)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
-   await api('/api/comments/settings',{auto_replies_enabled:false});answer='Automatic replies are off.';
- }else if(/\b(disable|turn off|stop)\b/.test(q)&&/comment|review/.test(q)){
-   await api('/api/comments/settings',{comments_enabled:false});answer='Comment monitoring is off.';
- }else if(/\b(pause|stop)\b.*\bautomation\b/.test(q)&&!/dm automation|comment.?to.?dm/.test(q)){
-   if(!confirm('Pause background learning and the Jarvis automation cycle? Existing comment-to-DM settings are not changed by this action.'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:false});answer='Background automation paused.';}
- }else if(/\b(resume|enable|start)\b.*\bautomation\b/.test(q)&&!/dm automation|comment.?to.?dm/.test(q)){
-   if(!confirm('Resume scheduled background learning and account analysis?'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:true});answer='Background automation resumed.';}
- }else if(/\b(enable|turn on|start)\b/.test(q)&&/public replies?/.test(q)){
-   if(!confirm('Permission request: allow Mokivo to post the configured public reply under eligible Instagram comments?'))answer='Permission not granted. Public replies remain unchanged.';else{await api('/api/jarvis/settings',{public_replies:true});answer='Public replies enabled.';}
- }else if(/\b(disable|turn off|stop)\b/.test(q)&&/public replies?/.test(q)){
-   await api('/api/jarvis/settings',{public_replies:false});answer='Public replies disabled.';
- }else if(/\b(enable|turn on|start|resume)\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
-   if(!confirm('Permission request: resume comment-to-DM automation? This may send Instagram DMs according to your existing keyword and fallback rules.'))answer='Permission not granted. DM automation remains unchanged.';else{await api('/api/jarvis/settings',{bot_paused:false});answer='Comment-to-DM automation resumed using your existing rules.';}
- }else if(/\b(disable|turn off|stop|pause)\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
-   if(!confirm('Pause comment-to-DM automation? This stops automatic comment-triggered DMs and public replies handled by the main bot.'))answer='No changes made.';else{await api('/api/jarvis/settings',{bot_paused:true});answer='Comment-to-DM automation paused.';}
- }else if(/\b(public reply|dm automation|campaign|post manager)\b/.test(q)){
-   answer='I can control comment monitoring, low-risk auto replies, public replies and the main DM automation. Campaign editing and per-post controls are the next integration step.';
- }else{
-   answer='I can make scripts, analyse and learn from your Reels, check system status, manage comments, public replies and DM automation. Try: “Make me a Reel script” or “Analyse my Reels”.';
- }
- bubble(answer);if(answer.length<800)speak(answer);await refresh();
+ const plan=await api('/api/jarvis/agent',{text});
+ if(plan.confirmation_required){
+   if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
+     const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
+     answer=done.reply||'The requested change was applied.';
+     addEvent(answer);
+   }else answer='Cancelled. Nothing was changed.';
+ }else answer=plan.reply||'I am listening. Tell me a little more about what you want.';
+ bubble(answer);
+ await refresh();
 }catch(e){answer='I could not complete that: '+e.message;bubble(answer);addEvent(answer,'error');}
 finally{busy=false;$('send').disabled=false;$('systemStatus').classList.remove('busy');input.focus();}
 }
@@ -242,6 +192,187 @@ def install_jarvis_hub(app, db, require_admin):
         else: raise HTTPException(400, "Supported campaign actions: add, update, enable, disable, delete.")
         verb = {"update":"updated","enable":"enabled","disable":"disabled","delete":"deleted"}[action]
         return {"ok":True,"message":f"Campaign {keyword} {verb}."}
+
+
+    pending_agent_actions = {}
+
+    @router.post("/api/jarvis/agent")
+    async def jarvis_agent(request: Request, _=Depends(require_admin)):
+        body = await request.json()
+        user_text = str(body.get("text") or "").strip()
+        if not user_text or len(user_text) > 2000:
+            raise HTTPException(400, "Please send a message up to 2,000 characters.")
+        api_key = os.getenv("GEMINI_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(503, "Jarvis AI is not configured. Gemini API key is missing on the test service.")
+        try:
+            posts, _ = db("SELECT post_id,caption FROM post_controls ORDER BY published_at DESC LIMIT 30", fetch=True)
+        except Exception:
+            posts = []
+        try:
+            campaigns, _ = db("SELECT keyword,active FROM campaigns ORDER BY keyword", fetch=True)
+        except Exception:
+            campaigns = []
+        context = {
+            "recent_posts": [{"id": str(x[0]), "caption": str(x[1] or "")[:180]} for x in posts],
+            "campaigns": [{"keyword": str(x[0]), "active": bool(x[1])} for x in campaigns],
+        }
+        system = """You are Jarvis, a natural, friendly assistant inside Mokivo, an Instagram automation app.
+Understand ordinary conversational English, Hindi and Hinglish. The user should never need exact commands.
+Return ONLY JSON with keys: reply (string), action (object or null), clarification (string or null).
+Allowed action types only:
+- configure_post_dm_rule: post_id (exact id or "latest"), trigger_mode ("all" or "keyword"), keyword (string), message (string), enabled (boolean)
+- set_post_enabled: post_id (exact id or "latest"), enabled (boolean)
+- set_bot_paused: paused (boolean)
+- set_public_replies: enabled (boolean)
+- set_dm_mode: mode ("both" or "keywords")
+- set_comment_monitoring: enabled (boolean)
+- set_auto_replies: enabled (boolean)
+- campaign_add: keyword (string), message (string)
+- campaign_update: keyword (string), message (string)
+- campaign_toggle: keyword (string), enabled (boolean)
+- campaign_delete: keyword (string)
+- list_status, list_posts, list_campaigns (no fields)
+Rules:
+- If user is chatting, asking a general question, or intent is unclear, action=null and answer naturally.
+- Ask a brief clarification if a required value is missing. Never invent a DM message, keyword, or target post.
+- "DM anyone who comments" means configure_post_dm_rule with trigger_mode="all".
+- "DM only when they comment PRICE" means trigger_mode="keyword", keyword="PRICE".
+- "this/latest post" may resolve to latest only if recent_posts has an item.
+- For post-specific DM rules, require an actual message before creating/enabling the rule.
+- Never claim a change has happened. Actions are proposals only.
+- Keep reply concise, warm and conversational. No Markdown tables.
+- Do not propose unsupported actions or arbitrary code/URLs/SQL."""
+        prompt = "Conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\nUser: " + user_text
+        try:
+            response = httpx.post(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+                params={"key": api_key},
+                json={"systemInstruction":{"parts":[{"text":system}]},
+                      "contents":[{"role":"user","parts":[{"text":prompt}]}],
+                      "generationConfig":{"responseMimeType":"application/json","temperature":0.2}},
+                timeout=25,
+            )
+            response.raise_for_status()
+            raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+            plan = json.loads(raw)
+        except Exception as exc:
+            raise HTTPException(502, "Jarvis could not reach Gemini right now. Please try again. (" + type(exc).__name__ + ")")
+        reply = str(plan.get("reply") or "").strip()[:1500]
+        action = plan.get("action")
+        clarification = str(plan.get("clarification") or "").strip()
+        if not isinstance(action, dict) or not action.get("type"):
+            return {"reply": clarification or reply or "Tell me what you'd like to do."}
+        kind = str(action.get("type"))
+        allowed = {"configure_post_dm_rule","set_post_enabled","set_bot_paused","set_public_replies",
+                   "set_dm_mode","set_comment_monitoring","set_auto_replies","campaign_add",
+                   "campaign_update","campaign_toggle","campaign_delete","list_status","list_posts","list_campaigns"}
+        if kind not in allowed:
+            return {"reply": "I can't perform that action yet, but I can help with the parts Mokivo currently supports."}
+        if kind == "configure_post_dm_rule":
+            post_id = str(action.get("post_id") or "").strip()
+            if post_id == "latest":
+                post_id = str(posts[0][0]) if posts else ""
+            mode = str(action.get("trigger_mode") or "keyword").lower()
+            keyword = str(action.get("keyword") or "").strip()
+            message = str(action.get("message") or "").strip()
+            if not post_id:
+                return {"reply": "I can't see any recent posts yet. Refresh your Instagram posts first, then tell me which one to use."}
+            if mode not in ("all","keyword") or not message or (mode == "keyword" and not keyword):
+                return {"reply": clarification or "What exact DM message should I send when someone comments?"}
+            action = {"type":kind,"post_id":post_id,"trigger_mode":mode,"keyword":keyword,"message":message,"enabled":bool(action.get("enabled",True))}
+        elif kind in ("set_post_enabled",):
+            post_id = str(action.get("post_id") or "").strip()
+            if post_id == "latest": post_id = str(posts[0][0]) if posts else ""
+            if not post_id: return {"reply":"Which post should I change? I can't find a recent post yet."}
+            action = {"type":kind,"post_id":post_id,"enabled":bool(action.get("enabled"))}
+        elif kind.startswith("campaign_"):
+            keyword = str(action.get("keyword") or "").strip().upper()
+            if not keyword: return {"reply":"Which campaign keyword do you mean?"}
+            action["keyword"] = keyword
+            if kind in ("campaign_add","campaign_update") and not str(action.get("message") or "").strip():
+                return {"reply":"What exact DM message should that campaign use?"}
+        if kind == "set_dm_mode" and action.get("mode") not in ("both","keywords"):
+            return {"reply":"Should unmatched comments also get the fallback DM, or should only keyword matches receive DMs?"}
+        ticket = secrets.token_urlsafe(24)
+        pending_agent_actions[ticket] = {"expires":time.time()+180,"action":action,"reply":reply}
+        descriptions = {
+            "configure_post_dm_rule": "Configure comment-to-DM on post " + str(action.get("post_id")) + ": " + ("DM every commenter" if action.get("trigger_mode")=="all" else "DM only when keyword " + str(action.get("keyword")) + " is used") + ". Message: " + str(action.get("message")),
+            "set_post_enabled": ("Enable" if action.get("enabled") else "Disable") + " automation for post " + str(action.get("post_id")),
+            "set_bot_paused": ("Pause" if action.get("paused") else "Resume") + " the main comment-to-DM automation",
+            "set_public_replies": ("Enable" if action.get("enabled") else "Disable") + " public Instagram replies",
+            "set_dm_mode": "Change account-wide DM mode to " + str(action.get("mode")),
+            "set_comment_monitoring": ("Enable" if action.get("enabled") else "Disable") + " comment monitoring",
+            "set_auto_replies": ("Enable" if action.get("enabled") else "Disable") + " automatic public replies",
+            "campaign_add": "Create campaign " + str(action.get("keyword")) + " with message: " + str(action.get("message")),
+            "campaign_update": "Update campaign " + str(action.get("keyword")) + " with message: " + str(action.get("message")),
+            "campaign_toggle": ("Enable" if action.get("enabled") else "Disable") + " campaign " + str(action.get("keyword")),
+            "campaign_delete": "Delete campaign " + str(action.get("keyword")),
+        }
+        return {"reply":reply or "I understand. Here's what I'll change:",
+                "confirmation_required":True,"ticket":ticket,
+                "confirmation_text":descriptions.get(kind,"Run this Mokivo action?") + "? Confirm?"}
+
+    @router.post("/api/jarvis/agent/confirm")
+    async def confirm_agent_action(request: Request, _=Depends(require_admin)):
+        body = await request.json()
+        ticket = str(body.get("ticket") or "")
+        pending = pending_agent_actions.pop(ticket, None)
+        if not pending or pending["expires"] < time.time():
+            raise HTTPException(400, "That confirmation expired. Please ask Jarvis again.")
+        a = pending["action"]
+        kind = a["type"]
+        if kind == "configure_post_dm_rule":
+            db("INSERT INTO post_dm_rules(post_id,trigger_mode,keyword,message,enabled) VALUES(?,?,?,?,?) ON CONFLICT(post_id) DO UPDATE SET trigger_mode=excluded.trigger_mode,keyword=excluded.keyword,message=excluded.message,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",
+               (a["post_id"],a["trigger_mode"],a["keyword"],a["message"],1 if a["enabled"] else 0))
+            result = "Post-specific comment-to-DM is " + ("on" if a["enabled"] else "off") + "."
+        elif kind == "set_post_enabled":
+            _, count = db("UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP WHERE post_id=?",(1 if a["enabled"] else 0,a["post_id"]))
+            if count == 0: raise HTTPException(404,"That post is no longer in the saved post list.")
+            result = "Post automation updated."
+        elif kind == "set_bot_paused":
+            db("INSERT INTO settings(name,value) VALUES('paused',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",("1" if a["paused"] else "0",))
+            result = "Main comment-to-DM automation " + ("paused" if a["paused"] else "resumed") + "."
+        elif kind == "set_public_replies":
+            db("INSERT INTO settings(name,value) VALUES('public_replies',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",("1" if a["enabled"] else "0",))
+            result = "Public replies " + ("enabled" if a["enabled"] else "disabled") + "."
+        elif kind == "set_dm_mode":
+            db("INSERT INTO settings(name,value) VALUES('dm_mode',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",(a["mode"],))
+            result = "Account-wide DM mode updated to " + a["mode"] + "."
+        elif kind == "set_comment_monitoring":
+            db("INSERT INTO mokivo_comment_settings(name,value) VALUES('comments_enabled',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",("1" if a["enabled"] else "0",))
+            result = "Comment monitoring " + ("enabled" if a["enabled"] else "disabled") + "."
+        elif kind == "set_auto_replies":
+            db("INSERT INTO mokivo_comment_settings(name,value) VALUES('auto_replies_enabled',?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",("1" if a["enabled"] else "0",))
+            result = "Automatic public replies " + ("enabled" if a["enabled"] else "disabled") + "."
+        elif kind == "campaign_add":
+            db("INSERT INTO campaigns(keyword,message,active) VALUES(?,?,1)",(a["keyword"],a["message"]))
+            result = "Campaign " + a["keyword"] + " created."
+        elif kind == "campaign_update":
+            _, count = db("UPDATE campaigns SET message=? WHERE keyword=?",(a["message"],a["keyword"]))
+            if not count: raise HTTPException(404,"Campaign not found.")
+            result = "Campaign " + a["keyword"] + " updated."
+        elif kind == "campaign_toggle":
+            _, count = db("UPDATE campaigns SET active=? WHERE keyword=?",(1 if a["enabled"] else 0,a["keyword"]))
+            if not count: raise HTTPException(404,"Campaign not found.")
+            result = "Campaign " + a["keyword"] + " updated."
+        elif kind == "campaign_delete":
+            _, count = db("DELETE FROM campaigns WHERE keyword=?",(a["keyword"],))
+            if not count: raise HTTPException(404,"Campaign not found.")
+            result = "Campaign " + a["keyword"] + " deleted."
+        elif kind in ("list_status","list_posts","list_campaigns"):
+            if kind == "list_campaigns":
+                rows,_=db("SELECT keyword,active FROM campaigns ORDER BY keyword",fetch=True)
+                result="Campaigns: "+(", ".join(str(x[0])+(" (on)" if x[1] else " (off)") for x in rows) if rows else "none configured")
+            elif kind == "list_posts":
+                rows,_=db("SELECT post_id,caption,enabled FROM post_controls ORDER BY published_at DESC LIMIT 15",fetch=True)
+                result="Recent posts: "+("; ".join(str(x[0])+" "+("automation on" if x[2] else "automation off")+" "+str(x[1] or "")[:70] for x in rows) if rows else "none found")
+            else:
+                rows,_=db("SELECT COUNT(*) FROM ai_reel_memory",fetch=True)
+                result="Reels in memory: "+str(rows[0][0] if rows else 0)
+        else:
+            raise HTTPException(400,"Unsupported Jarvis action.")
+        return {"ok":True,"reply":result}
 
     voice_tickets = {}
     @router.post("/api/jarvis/voice-ticket")
