@@ -232,10 +232,10 @@ $('renderBtn').addEventListener('click',renderAnimatedReel);
 $('voiceChoice').addEventListener('focus',()=>{if(!voiceListLoaded)loadElevenVoices()});
 $('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const voiceId=$('voiceChoice').value;if(!voiceId){await loadElevenVoices();addEvent('Choose an ElevenLabs voice, then tap voiceover again.');return;}const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId,voice_id:voiceId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
 
-let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false;
+let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false,liveSetupReady=false;
 function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
-function playGeminiAudio(b64){const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
-async function stopGeminiVoice(){if(processor){processor.disconnect();processor.onaudioprocess=null;processor=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}if(liveSocket){liveSocket.close();liveSocket=null}if(audioContext){await audioContext.close().catch(()=>{});audioContext=null}playCursor=0;listening=false;$('mic').textContent='🎙';$('mic').title='Start natural Gemini voice conversation'}
+function playGeminiAudio(b64){if(!audioContext)return;const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
+async function stopGeminiVoice(){liveSetupReady=false;if(processor){processor.disconnect();processor.onaudioprocess=null;processor=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}if(liveSocket){const socket=liveSocket;liveSocket=null;try{socket.close(1000,'Voice session ended')}catch(e){}}if(audioContext){await audioContext.close().catch(()=>{});audioContext=null}playCursor=0;listening=false;$('mic').textContent='🎙';$('mic').title='Start natural Gemini voice conversation'}
 async function startGeminiVoice(){
  if(voiceTicketBusy||listening)return;
  voiceTicketBusy=true;
@@ -250,15 +250,14 @@ async function startGeminiVoice(){
    const setup={setup:{
     model:'models/gemini-2.5-flash-native-audio-preview-12-2025',
     generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}}}},
-    systemInstruction:{parts:[{text:"You are Jarvis, a capable, open-ended personal assistant inside Mokivo, inspired by the natural conversational feel of a cinematic AI assistant. You are not a command parser or customer-support bot. Listen to the user's complete thought, follow context across turns, ask a brief clarifying question only when needed, and respond naturally. Understand Hindi, Hinglish and English; reply in the language the user uses. The user may talk casually, change topics, think aloud, or describe a goal without using a fixed command phrase. Help with general conversation as well as Instagram strategy, content, research, analytics and Mokivo operations. Never pretend you can access or control something unless the app actually provides that capability. Never claim an action succeeded until its tool/API confirms it. Before sending DMs, public replies, publishing, deleting, or changing sensitive settings, explain the exact action and obtain explicit confirmation. Never reveal secrets."}]},
-    inputAudioTranscription:{},
-    outputAudioTranscription:{}
+    systemInstruction:{parts:[{text:"You are Jarvis, a capable, open-ended personal assistant inside Mokivo, inspired by the natural conversational feel of a cinematic AI assistant. You are not a command parser or customer-support bot. Listen to the user's complete thought, follow context across turns, ask a brief clarifying question only when needed, and respond naturally. Understand Hindi, Hinglish and English; reply in the language the user uses. The user may talk casually, change topics, think aloud, or describe a goal without using a fixed command phrase. Help with general conversation as well as Instagram strategy, content, research, analytics and Mokivo operations. Never pretend you can access or control something unless the app actually provides that capability. Never claim an action succeeded until its tool/API confirms it. Before sending DMs, public replies, publishing, deleting, or changing sensitive settings, explain the exact action and obtain explicit confirmation. Never reveal secrets."}]}
    }};
    liveSocket.send(JSON.stringify(setup));
    const source=audioContext.createMediaStreamSource(micStream);
    processor=audioContext.createScriptProcessor(4096,1,1);
    processor.onaudioprocess=e=>{
-    if(liveSocket&&liveSocket.readyState===WebSocket.OPEN){
+    e.outputBuffer.getChannelData(0).fill(0);
+    if(liveSetupReady&&liveSocket&&liveSocket.readyState===WebSocket.OPEN){
      liveSocket.send(JSON.stringify({realtimeInput:{audio:{mimeType:'audio/pcm;rate=16000',data:pcmBase64(e.inputBuffer.getChannelData(0))}}}));
     }
    };
@@ -267,22 +266,22 @@ async function startGeminiVoice(){
    listening=true;
    $('mic').textContent='■';
    $('mic').title='Stop Gemini voice conversation';
-   bubble("I'm listening. Talk naturally, pause when you want me to respond, and interrupt me whenever you need. Tap ■ to end the voice session.");
+   bubble("I'm listening. Speak naturally; Jarvis will answer out loud. Your speech won't be posted as chat text. Tap ■ to end the voice session.");
   };
   liveSocket.onmessage=e=>{
    try{
     const d=JSON.parse(e.data);
+    if(d.error){const message=d.error.message||'Gemini Live returned an error.';addEvent('Gemini Live: '+message,'error');bubble('Gemini voice error: '+message);stopGeminiVoice();return;}
+    if(d.setupComplete){liveSetupReady=true;addEvent('Jarvis voice is connected.');return;}
     const sc=d.serverContent||{};
-    if(sc.inputTranscription?.text){const t=sc.inputTranscription.text.trim();if(t)runCommand(t);}
     for(const p of sc.modelTurn?.parts||[]){
      if(p.inlineData?.data&&p.inlineData.mimeType?.startsWith('audio/pcm'))playGeminiAudio(p.inlineData.data);
-     if(p.text)bubble(p.text);
     }
     if(sc.interrupted)playCursor=audioContext?.currentTime||0;
-   }catch(err){addEvent('Could not read Gemini audio response: '+err.message,'error');}
+   }catch(err){addEvent('Could not read Gemini voice response: '+err.message,'error');}
   };
-  liveSocket.onerror=()=>bubble('Gemini connection failed. Check the API key and try again.');
-  liveSocket.onclose=()=>{if(listening)stopGeminiVoice();};
+  liveSocket.onerror=()=>{addEvent('Gemini Live connection failed. Check the test service logs and API access.','error');};
+  liveSocket.onclose=e=>{if(listening){if(e.code!==1000)addEvent('Gemini voice session closed ('+e.code+').','error');stopGeminiVoice();}};
  }catch(e){await stopGeminiVoice();bubble('Could not start Gemini voice: '+e.message);}
  finally{voiceTicketBusy=false;}
 }
@@ -667,8 +666,20 @@ Rules:
             response.raise_for_status()
             raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
             plan = json.loads(raw)
-        except Exception as exc:
-            raise HTTPException(502, "Jarvis could not reach Gemini right now. Please try again. (" + type(exc).__name__ + ")")
+        except httpx.HTTPStatusError as exc:
+            detail = (exc.response.text or "")[:600].replace(api_key, "[redacted]")
+            print(f"[jarvis-gemini] generateContent HTTP {exc.response.status_code}: {detail}", flush=True)
+            if exc.response.status_code == 429:
+                raise HTTPException(503, "Gemini is rate-limited or out of quota. Check the Gemini API quota/billing for the test key.")
+            if exc.response.status_code in (400, 403):
+                raise HTTPException(502, "Gemini rejected the request or API key. Check the test service's Gemini API key and model access.")
+            raise HTTPException(502, "Gemini returned an upstream error (HTTP " + str(exc.response.status_code) + "). Check the test service logs.")
+        except httpx.RequestError as exc:
+            print(f"[jarvis-gemini] network error: {type(exc).__name__}: {str(exc)[:300]}", flush=True)
+            raise HTTPException(502, "Mokivo could not connect to Gemini. Check the test service network and try again.")
+        except (KeyError, IndexError, TypeError, json.JSONDecodeError) as exc:
+            print(f"[jarvis-gemini] unexpected response: {type(exc).__name__}: {str(exc)[:300]}", flush=True)
+            raise HTTPException(502, "Gemini responded, but Mokivo could not read its reply. The error has been logged.")
         reply = str(plan.get("reply") or "").strip()[:1500]
         action = plan.get("action")
         clarification = str(plan.get("clarification") or "").strip()
@@ -922,21 +933,32 @@ Rules:
         try:
             async with websockets.connect(upstream_url, max_size=None, ping_interval=20, ping_timeout=20) as upstream:
                 async def client_to_gemini():
-                    while True:
-                        message = await websocket.receive_text()
-                        await upstream.send(message)
+                    try:
+                        while True:
+                            message = await websocket.receive_text()
+                            await upstream.send(message)
+                    except WebSocketDisconnect:
+                        return
                 async def gemini_to_client():
-                    async for message in upstream:
-                        await websocket.send_text(message if isinstance(message, str) else message.decode("utf-8"))
+                    try:
+                        async for message in upstream:
+                            await websocket.send_text(message if isinstance(message, str) else message.decode("utf-8"))
+                    except websockets.exceptions.ConnectionClosed as exc:
+                        try:
+                            await websocket.send_json({"error":{"message":"Gemini Live closed the upstream connection: " + str(exc)[:300]}})
+                        except Exception:
+                            pass
                 tasks = [asyncio.create_task(client_to_gemini()), asyncio.create_task(gemini_to_client())]
                 done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
                 for task in pending:
                     task.cancel()
-                await asyncio.gather(*pending, return_exceptions=True)
+                await asyncio.gather(*done, *pending, return_exceptions=True)
         except (WebSocketDisconnect, websockets.exceptions.ConnectionClosed):
             pass
-        except Exception:
+        except Exception as exc:
+            print(f"[jarvis-gemini-live] upstream failure: {type(exc).__name__}: {str(exc)[:400]}", flush=True)
             try:
+                await websocket.send_json({"error":{"message":"Gemini Live connection failed: " + type(exc).__name__}})
                 await websocket.close(code=1011, reason="Gemini Live connection failed.")
             except Exception:
                 pass
