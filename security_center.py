@@ -206,6 +206,8 @@ def install_security_center(app, db, require_admin):
         add("Admin password configured", admin_ready, "critical", "Set a strong ADMIN_KEY in the Render test environment.")
         add("Application signing secret", secret_ready, "high", "Set a long random APP_SECRET; never commit it.")
         add("Request rate limits", True, "medium", "Per-instance limits are active.")
+        add("Same-origin write protection", True, "high", "Browser state-changing requests must come from the same origin; the signed Meta webhook is separately exempt.")
+        add("Sensitive action audit trail", True, "medium", "Successful admin writes and blocked requests are recorded without request bodies or secrets.")
         add("Security response headers", True, "medium", "Baseline browser security headers are active.")
         add("Public API docs disabled", True, "medium", "OpenAPI, Swagger and ReDoc routes are disabled.")
         add("CORS policy", True, "medium", "No permissive CORS middleware is installed.")
