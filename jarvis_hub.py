@@ -294,6 +294,17 @@ Rules:
                 return {"reply":"What exact DM message should that campaign use?"}
         if kind == "set_dm_mode" and action.get("mode") not in ("both","keywords"):
             return {"reply":"Should unmatched comments also get the fallback DM, or should only keyword matches receive DMs?"}
+        if kind in ("list_status","list_posts","list_campaigns"):
+            if kind == "list_campaigns":
+                rows,_=db("SELECT keyword,active FROM campaigns ORDER BY keyword",fetch=True)
+                result="Campaigns: "+(", ".join(str(x[0])+(" (on)" if x[1] else " (off)") for x in rows) if rows else "none configured")
+            elif kind == "list_posts":
+                rows,_=db("SELECT post_id,caption,enabled FROM post_controls ORDER BY published_at DESC LIMIT 15",fetch=True)
+                result="Recent posts: "+("; ".join(str(x[0])+" "+("automation on" if x[2] else "automation off")+" "+str(x[1] or "")[:70] for x in rows) if rows else "none found")
+            else:
+                rows,_=db("SELECT COUNT(*) FROM ai_reel_memory",fetch=True)
+                result="Reels in memory: "+str(rows[0][0] if rows else 0)
+            return {"reply": result}
         ticket = secrets.token_urlsafe(24)
         pending_agent_actions[ticket] = {"expires":time.time()+180,"action":action,"reply":reply}
         descriptions = {
