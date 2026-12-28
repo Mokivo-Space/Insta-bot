@@ -29,7 +29,7 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <aside class="side-stack">
 <section class="panel"><h3>Learning engine</h3><div class="metric"><span>Reels in memory</span><strong id="reelCount">—</strong></div><div class="metric"><span>Tracked competitor profiles</span><strong id="competitorCount">—</strong></div><div class="metric"><span>Background learning</span><strong id="learningState">Checking…</strong></div><div class="metric"><span>Last learning run</span><strong id="lastRun">—</strong></div><p class="muted">Uses available account insights and public signals from profiles you track. Caption hooks can be analysed; spoken hooks need transcript access.</p><div class="actionrow"><button class="action" id="learnNow" title="Sync your Reels and tracked public competitor signals now.">Learn now</button><button class="action" id="refresh" title="Refresh system status without changing settings.">Refresh status</button></div></section>
 <section class="panel"><h3>Automation & permissions</h3><div class="metric"><span>Comment review</span><strong id="commentState">—</strong></div><div class="metric"><span>Automatic replies</span><strong id="replyState">—</strong></div><div class="metric"><span>Jarvis background checks</span><strong id="automationState">—</strong></div><div class="actionrow"><button class="action" data-command="Enable comment monitoring">Review comments</button><button class="action" data-command="Enable automatic replies">Auto replies</button><button class="action" data-command="Pause automation">Pause automation</button></div></section>
-<section class="panel"><h3>Recent activity</h3><div class="activity" id="activity"><div class="event wait"><i></i><span>Waiting for the first status check.</span></div></div></section>
+<section class="panel"><h3>Comment approvals</h3><div id="approvals" class="activity"><div class="muted">No pending approvals.</div></div></section><section class="panel"><h3>Recent activity</h3><div class="activity" id="activity"><div class="event wait"><i></i><span>Waiting for the first status check.</span></div></div></section>
 </aside></div><div class="footer">Mokivo runs only with the permissions and API access you grant. No hidden Instagram access.</div>
 </div>
 <script>
@@ -37,8 +37,9 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 function bubble(text,who='jarvis'){const el=document.createElement('div');el.className='bubble '+who;const label=document.createElement('small');label.textContent=who==='user'?'YOU':'JARVIS';el.append(label,document.createTextNode(text));chat.append(el);chat.scrollTop=chat.scrollHeight;return el}
 function speak(text){if(!('speechSynthesis'in window))return;const u=new SpeechSynthesisUtterance(text.slice(0,900));u.lang='hi-IN';u.rate=1;window.speechSynthesis.cancel();window.speechSynthesis.speak(u)}
 async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data={};try{data=await r.json()}catch(e){}if(!r.ok)throw new Error(data.detail||'Request failed');return data}
+function renderApprovals(items){const root=$('approvals');root.innerHTML='';if(!items.length){root.textContent='No pending approvals.';return;}items.forEach(item=>{const card=document.createElement('div');card.className='event wait';card.style.display='block';card.style.padding='10px 0';const who=document.createElement('strong');who.textContent='@'+(item.username||'unknown');const comment=document.createElement('div');comment.className='muted';comment.style.margin='4px 0';comment.textContent=item.comment_text||'';const reason=document.createElement('div');reason.className='muted';reason.textContent=item.reason||'Needs review';const reply=document.createElement('div');reply.style.margin='7px 0';reply.textContent='Suggested reply: '+(item.suggested_reply||'No draft');const actions=document.createElement('div');actions.className='actionrow';const approve=document.createElement('button');approve.className='action';approve.textContent='Approve & send';approve.disabled=!item.suggested_reply;approve.addEventListener('click',async()=>{if(!confirm('This will publish the suggested public reply to Instagram. Send it?'))return;approve.disabled=true;try{const result=await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'approve'});addEvent(result.message||'Reply sent.');await refresh();}catch(e){addEvent(e.message,'error');approve.disabled=false;}});const reject=document.createElement('button');reject.className='action';reject.textContent='Reject';reject.addEventListener('click',async()=>{try{await api('/api/comments/approvals/'+item.id+'/resolve',{decision:'reject'});addEvent('Comment approval rejected.');await refresh();}catch(e){addEvent(e.message,'error');}});actions.append(approve,reject);card.append(who,comment,reason,reply,actions);root.append(card);});}
 function addEvent(text,type=''){const el=document.createElement('div');el.className='event '+type;const dot=document.createElement('i'),span=document.createElement('span');span.textContent=text;el.append(dot,span);$('activity').prepend(el);while($('activity').children.length>5)$('activity').lastChild.remove()}
-async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';(d.events||[]).forEach(x=>addEvent(x.summary,x.status==='error'?'error':''));}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
+async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';renderApprovals(d.approvals||[]);(d.events||[]).forEach(x=>addEvent(x.summary,x.status==='error'?'error':''));}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
 async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';
 try{
  const q=text.toLowerCase();
@@ -65,8 +66,18 @@ try{
    if(!confirm('Pause background learning and the Jarvis automation cycle? Existing comment-to-DM settings are not changed by this action.'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:false});answer='Background automation paused.';}
  }else if(/\b(resume|enable|start)\b.*\bautomation\b/.test(q)){
    if(!confirm('Resume scheduled background learning and account analysis?'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:true});answer='Background automation resumed.';}
+ }else if(/\\b(enable|turn on|start)\\b/.test(q)&&/public replies?/.test(q)){
+   if(!confirm('Permission request: allow Mokivo to post the configured public reply under eligible Instagram comments?'))answer='Permission not granted. Public replies remain unchanged.';else{await api('/api/jarvis/settings',{public_replies:true});answer='Public replies enabled.';}
+ }else if(/\\b(disable|turn off|stop)\\b/.test(q)&&/public replies?/.test(q)){
+   await api('/api/jarvis/settings',{public_replies:false});answer='Public replies disabled.';
+ }else if(/\\b(enable|turn on|start|resume)\\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
+   if(!confirm('Permission request: resume comment-to-DM automation? This may send Instagram DMs according to your existing keyword and fallback rules.'))answer='Permission not granted. DM automation remains unchanged.';else{await api('/api/jarvis/settings',{bot_paused:false});answer='Comment-to-DM automation resumed using your existing rules.';}
+ }else if(/\\b(disable|turn off|stop|pause)\\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
+   if(!confirm('Pause comment-to-DM automation? This stops automatic comment-triggered DMs and public replies handled by the main bot.'))answer='No changes made.';else{await api('/api/jarvis/settings',{bot_paused:true});answer='Comment-to-DM automation paused.';}
+ }else if(/\\b(public reply|dm automation|campaign|post manager)\\b/.test(q)){
+   answer='I can control comment monitoring, low-risk auto replies, public replies and the main DM automation. Campaign editing and per-post controls are the next integration step.';
  }else{
-   answer='I can make scripts, analyse and learn from your Reels, check system status, and manage comment review settings. Try: “Make me a Reel script” or “Analyse my Reels”.';
+   answer='I can make scripts, analyse and learn from your Reels, check system status, manage comments, public replies and DM automation. Try: “Make me a Reel script” or “Analyse my Reels”.';
  }
  bubble(answer);if(answer.length<800)speak(answer);await refresh();
 }catch(e){answer='I could not complete that: '+e.message;bubble(answer);addEvent(answer,'error');}
@@ -113,6 +124,18 @@ def install_jarvis_hub(app, db, require_admin):
             automation_enabled, runs = False, []
         events = [{"status": str(r[0] or ""), "summary": str(r[1] or "")[:180]} for r in runs]
         last_run = str(runs[0][2])[:16] if runs else ""
+        approvals = []
+        try:
+            approval_rows, _ = db("SELECT id,username,comment_text,reason,suggested_reply FROM mokivo_comment_approvals WHERE status='pending' ORDER BY id DESC LIMIT 8", fetch=True)
+            approvals = [{"id":int(x[0]),"username":str(x[1] or ""),"comment_text":str(x[2] or "")[:500],"reason":str(x[3] or "")[:180],"suggested_reply":str(x[4] or "")[:500]} for x in approval_rows]
+        except Exception:
+            approvals = []
+        def app_setting(name, default="0"):
+            rows, _ = db("SELECT value FROM settings WHERE name=?", (name,), True)
+            return rows[0][0] if rows else default
+        bot_paused = app_setting("paused", "0") == "1"
+        public_replies = app_setting("public_replies", "0") == "1"
+        dm_mode = app_setting("dm_mode", "both")
         return {
             "reels": int(reels or 0),
             "competitors": int(competitors or 0),
@@ -122,6 +145,35 @@ def install_jarvis_hub(app, db, require_admin):
             "learning_enabled": automation_enabled,
             "last_run": last_run,
             "events": events,
+            "approvals": approvals,
+            "bot_paused": bot_paused,
+            "public_replies": public_replies,
+            "dm_mode": dm_mode,
         }
+
+    @router.post("/api/jarvis/settings")
+    async def update_bot_settings(request: Request, _=Depends(require_admin)):
+        try:
+            body = await request.json()
+        except Exception:
+            raise HTTPException(400, "Send valid JSON.")
+        allowed = {"bot_paused": ("paused", bool), "public_replies": ("public_replies", bool)}
+        changed = {}
+        for key, (setting_name, expected) in allowed.items():
+            if key in body:
+                if not isinstance(body[key], expected):
+                    raise HTTPException(400, f"{key} must be true or false.")
+                value = "1" if body[key] else "0"
+                db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (setting_name, value))
+                changed[key] = body[key]
+        if "dm_mode" in body:
+            mode = str(body["dm_mode"]).lower()
+            if mode not in ("both", "keywords"):
+                raise HTTPException(400, "dm_mode must be both or keywords.")
+            db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("dm_mode", mode))
+            changed["dm_mode"] = mode
+        if not changed:
+            raise HTTPException(400, "No supported settings were supplied.")
+        return {"ok": True, "changed": changed}
 
     app.include_router(router)
