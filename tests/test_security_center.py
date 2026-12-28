@@ -48,6 +48,7 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
     assert page.status_code == 200
     assert page.headers["x-content-type-options"] == "nosniff"
     assert page.headers["x-frame-options"] == "SAMEORIGIN"
+    assert page.headers["strict-transport-security"] == "max-age=31536000; includeSubDomains"
 
     lab = client.get("/dev-lab")
     assert lab.status_code == 200
@@ -71,6 +72,7 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
     assert client.post("/write", headers={"origin": "https://attacker.example"}).status_code == 403
     assert client.post("/write", headers={"origin": "http://testserver", "sec-fetch-site": "cross-site"}).status_code == 403
     assert client.post("/write", headers={"origin": "http://testserver", "sec-fetch-site": "same-origin"}).status_code == 200
+    assert client.post("/write", headers={"referer": "http://testserver/security"}).status_code == 200
     events = client.get("/api/security/events").json()["events"]
     assert any(event["event"] == "authentication_failed" for event in events)
     assert any(event["event"] == "csrf_blocked" for event in events)
