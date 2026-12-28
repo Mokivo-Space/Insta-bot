@@ -83,7 +83,7 @@ try{
    const m=text.match(/(enable|disable) post\\s+([A-Za-z0-9_:-]{3,100})/i);
    if(!m)answer='Use: enable post POST_ID or disable post POST_ID';
    else if(!confirm((m[1].toLowerCase()==='enable'?'Enable':'Disable')+' automation for post '+m[2]+'?'))answer='No post setting was changed.';
-   else{const d=await api('/api/posts/'+encodeURIComponent(m[2])+'/toggle',{enabled:m[1].toLowerCase()==='enable'});answer='Post automation '+(d.enabled?'enabled':'disabled')+'.';}
+   else{const d=await api('/api/posts/'+encodeURIComponent(m[2])+'/toggle',{enabled:m[1].toLowerCase()==='enable'});answer='Post automation '+(d.enabled?'enabled':'disabled')+'.';}answer='Post automation '+(d.enabled?'enabled':'disabled')+'.';}
  else if(/\b(enable|turn on|start)\b/.test(q)&&/comment|review/.test(q)){
    if(!confirm('Permission request: allow Mokivo to monitor incoming Instagram comments and hold risky comments for review? No replies are sent by enabling monitoring alone.')){answer='Permission not granted. Comment monitoring remains unchanged.';}else{const d=await api('/api/comments/settings',{comments_enabled:true});answer='Comment monitoring is enabled. Automatic replies remain '+(d.auto_replies_enabled?'on':'off')+'.';}
  }else if(/\b(enable|turn on|start)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
@@ -240,7 +240,8 @@ def install_jarvis_hub(app, db, require_admin):
         elif action == "disable": db("UPDATE campaigns SET active=0 WHERE id=?", (campaign_id,))
         elif action == "delete": db("DELETE FROM campaigns WHERE id=?", (campaign_id,))
         else: raise HTTPException(400, "Supported campaign actions: add, update, enable, disable, delete.")
-        return {"ok":True,"message":f"Campaign {keyword} {action}d."}
+        verb = {"update":"updated","enable":"enabled","disable":"disabled","delete":"deleted"}[action]
+        return {"ok":True,"message":f"Campaign {keyword} {verb}."}
 
     voice_tickets = {}
     @router.post("/api/jarvis/voice-ticket")
