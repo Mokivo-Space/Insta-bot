@@ -21,6 +21,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check backend Python syntax
+        run: python -m py_compile main.py jarvis_hub.py
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
