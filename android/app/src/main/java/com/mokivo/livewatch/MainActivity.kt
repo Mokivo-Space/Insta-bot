@@ -16,6 +16,7 @@ import android.widget.EditText
 import android.text.InputType
 import android.app.AlertDialog
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.app.ActivityCompat
@@ -26,6 +27,7 @@ class MainActivity : android.app.Activity() {
     private lateinit var web: WebView
     private var pendingTicket: String? = null
     private var pendingReferenceTicket: String? = null
+    private var includeReelAudio = false
     private val projectionRequest = 701
     private val micRequest = 702
     private val notificationRequest = 703
@@ -62,6 +64,13 @@ class MainActivity : android.app.Activity() {
         }
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        val audioOption = CheckBox(this).apply {
+            text = "Also let Jarvis hear Instagram Reel audio (optional)"
+            isChecked = false
+            setTextColor(android.graphics.Color.WHITE)
+            setOnCheckedChangeListener { _, checked -> includeReelAudio = checked }
+        }
+        root.addView(audioOption, LinearLayout.LayoutParams(-1, -2))
         val watch = Button(this).apply {
             text = "▶  Watch Reels with Jarvis"
             setOnClickListener { requestTicket() }
@@ -126,6 +135,7 @@ class MainActivity : android.app.Activity() {
                     action = LiveWatchService.ACTION_START
                     putExtra(LiveWatchService.EXTRA_TICKET, ticket)
                     putExtra(LiveWatchService.EXTRA_REFERENCE_TICKET, referenceTicket)
+                    putExtra(LiveWatchService.EXTRA_INCLUDE_REEL_AUDIO, includeReelAudio)
                     putExtra(LiveWatchService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(LiveWatchService.EXTRA_PROJECTION_DATA, data)
                 }
