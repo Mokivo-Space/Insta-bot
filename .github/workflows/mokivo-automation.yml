@@ -2,8 +2,8 @@ name: Mokivo Instagram Automation
 
 "on":
   schedule:
-    # 9:00 AM and 9:00 PM India time (UTC is 5 hours 30 minutes behind).
-    - cron: "30 3,15 * * *"
+    # Every 6 hours (UTC); GitHub Actions may delay scheduled runs.
+    - cron: "0 */6 * * *"
   workflow_dispatch:
 
 permissions:
