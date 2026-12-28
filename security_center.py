@@ -8,6 +8,7 @@ from threading import Lock
 
 from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.routing import APIRoute
 
 _BUCKETS = defaultdict(deque)
 _AUTH_FAILURES = defaultdict(deque)
@@ -81,7 +82,7 @@ def install_security_center(app, db, require_admin):
         ip = request.client.host if request.client else "unknown"
         key = fingerprint(ip)
         now = time.monotonic()
-        public_paths = {"/", "/health", "/privacy", "/webhook", "/manifest.webmanifest",
+        public_paths = {"/", "/health", "/privacy", "/manifest.webmanifest",
                         "/service-worker.js", "/app-icon-192.png", "/app-icon-512.png", "/offline"}
         limited = False
         reason = ""
@@ -91,6 +92,9 @@ def install_security_center(app, db, require_admin):
             if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
                 bucket_name = "writes"
                 limit = 45
+            if path == "/webhook":
+                bucket_name = "webhook"
+                limit = 300
             if path in {"/api/jarvis/agent", "/api/jarvis/agent/confirm", "/api/ai/generate",
                         "/api/competitors/sync-all", "/api/automation/run", "/api/jarvis/content/voiceover"}:
                 bucket_name = "expensive"
@@ -153,6 +157,29 @@ def install_security_center(app, db, require_admin):
     @app.get("/api/security/overview")
     def security_overview(request: Request, _=Depends(require_admin)):
         checks = []
+        public_routes = {"/", "/health", "/privacy", "/webhook", "/manifest.webmanifest",
+                         "/service-worker.js", "/app-icon-192.png", "/app-icon-512.png",
+                         "/offline", "/instagram/callback"}
+        ticket_routes = {("/api/jarvis/live-references", "POST")}
+        protected_count = 0
+        public_count = 0
+        unprotected = []
+        def has_admin_dependency(dependant):
+            if getattr(dependant, "call", None) is require_admin:
+                return True
+            return any(has_admin_dependency(child) for child in getattr(dependant, "dependencies", []))
+        for route in app.routes:
+            if not isinstance(route, APIRoute):
+                continue
+            for method in sorted(route.methods or []):
+                if route.path in public_routes:
+                    public_count += 1
+                elif (route.path, method) in ticket_routes:
+                    protected_count += 1
+                elif has_admin_dependency(route.dependant):
+                    protected_count += 1
+                else:
+                    unprotected.append(method + " " + route.path)
         def add(name, ok, severity, recommendation):
             checks.append({"name": name, "ok": bool(ok), "status": "protected" if ok else "needs attention",
                            "severity": severity, "recommendation": recommendation})
@@ -164,6 +191,8 @@ def install_security_center(app, db, require_admin):
         add("Security response headers", True, "medium", "Baseline browser security headers are active.")
         add("Public API docs disabled", True, "medium", "OpenAPI, Swagger and ReDoc routes are disabled.")
         add("CORS policy", True, "medium", "No permissive CORS middleware is installed.")
+        add("Admin route coverage", not unprotected, "critical",
+            ("Review these routes and add admin or one-time ticket protection: " + ", ".join(unprotected[:8])) if unprotected else "All non-public application routes have an admin or one-time ticket guard.")
         add("Database persistence", bool(os.getenv("DATABASE_URL", "").strip()), "medium",
             "Use a managed PostgreSQL database; local SQLite may be ephemeral on free hosting.")
         add("Meta OAuth app credentials", bool(os.getenv("META_APP_ID", "").strip() and secret_ready), "high",
@@ -177,7 +206,8 @@ def install_security_center(app, db, require_admin):
         add("Instagram connection", connected, "info", "Connect an eligible Instagram Business or Creator account to verify this integration.")
         runtime = {"Service": "Mokivo", "Database": "PostgreSQL" if os.getenv("DATABASE_URL", "").strip() else "SQLite",
                    "Python": __import__("sys").version.split()[0], "Rate-limit scope": "This Render instance",
-                   "Request method": request.method}
+                   "Admin-protected routes": protected_count, "Expected public callbacks/assets": public_count,
+                   "Unexpected unprotected routes": len(unprotected)}
         return {"checks": checks, "runtime": runtime}
 
     @app.get("/api/security/events")
