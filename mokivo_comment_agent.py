@@ -179,6 +179,42 @@ def install_comment_agent(app, db, require_admin):
         rows, _ = db("SELECT id,comment_id,username,comment_text,reason,suggested_reply,created_at FROM mokivo_comment_approvals WHERE status='pending' ORDER BY id DESC LIMIT 100", fetch=True)
         return {"approvals": [{"id":r[0],"comment_id":r[1],"username":r[2],"comment_text":r[3],"reason":r[4],"suggested_reply":r[5] or "","created_at":str(r[6] or "")} for r in rows]}
 
+    @router.delete("/api/comments/approvals/{approval_id}")
+    def delete_approval_comment(approval_id: int, _=Depends(require_admin)):
+        rows, _ = db(
+            "SELECT comment_id,status,account_id FROM mokivo_comment_approvals WHERE id=?",
+            (approval_id,), True,
+        )
+        if not rows:
+            raise HTTPException(404, "Approval item not found.")
+        comment_id, status, account_id = rows[0]
+        if status != "pending":
+            raise HTTPException(409, "This comment is no longer pending.")
+        if not account_id:
+            raise HTTPException(409, "This approval has no saved Instagram account association.")
+        tok = token(account_id)
+        if not tok:
+            raise HTTPException(503, "The Instagram account is unavailable. Reconnect it first.")
+        try:
+            with httpx.Client(timeout=20) as client:
+                r = client.delete(
+                    f"{GRAPH}/{comment_id}",
+                    headers={"Authorization": "Bearer " + tok},
+                )
+            try:
+                data = r.json()
+            except Exception:
+                data = {}
+            if r.status_code >= 400 or (isinstance(data, dict) and data.get("success") is False):
+                msg = (data.get("error") or {}).get("message") or "Instagram rejected the delete request."
+                raise HTTPException(502, str(msg)[:400])
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, "Comment deletion failed: " + str(exc)[:250])
+        db("UPDATE mokivo_comment_approvals SET status='deleted' WHERE id=?", (approval_id,))
+        return {"status": "success", "message": "Comment deleted from Instagram."}
+
     @router.post("/api/comments/approvals/{approval_id}/resolve")
     async def resolve(approval_id: int, request: Request, _=Depends(require_admin)):
         try:
