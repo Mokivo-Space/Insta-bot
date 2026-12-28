@@ -143,6 +143,44 @@ def install_instagram_oauth(app, db, require_admin):
             ("instagram_token_expires_at",),
             True,
         )
+        # Migrate the existing single-account connection into the new account
+        # table without forcing the user to authorize again.
+        if token:
+            count_rows, _ = db("SELECT COUNT(*) FROM instagram_accounts", fetch=True)
+            if not count_rows or int(count_rows[0][0] or 0) == 0:
+                try:
+                    async with httpx.AsyncClient(timeout=20) as client:
+                        response = await client.get(
+                            f"{GRAPH}/me/assigned_instagram_accounts",
+                            headers={"Authorization": f"Bearer {token}"},
+                            params={"fields": "id,username,name"},
+                        )
+                    payload = response.json()
+                    discovered = payload.get("data", []) if isinstance(payload, dict) else []
+                    legacy_expiry = float(expiry_rows[0][0]) if expiry_rows and expiry_rows[0][0] else None
+                    now = time.time()
+                    for account in discovered:
+                        account_id = str(account.get("id") or "").strip()
+                        if account_id:
+                            db(
+                                "INSERT INTO instagram_accounts(account_id,username,name,access_token,expires_at,connected_at,updated_at) "
+                                "VALUES(?,?,?,?,?,?,?) ON CONFLICT(account_id) DO NOTHING",
+                                (account_id, str(account.get("username") or ""),
+                                 str(account.get("name") or ""), token, legacy_expiry, now, now),
+                            )
+                    if discovered:
+                        active_rows, _ = db(
+                            "SELECT value FROM settings WHERE name=?",
+                            ("active_instagram_account_id",), True,
+                        )
+                        active_id = str(active_rows[0][0]) if active_rows else ""
+                        available = {str(x.get("id")) for x in discovered if x.get("id")}
+                        if active_id not in available:
+                            active_id = str(discovered[0].get("id") or "")
+                        if active_id:
+                            set_active_account(active_id)
+                except Exception as exc:
+                    print(f"[instagram-oauth] legacy_account_migration_failed exception={type(exc).__name__}", flush=True)
         if not token or not expiry_rows or not expiry_rows[0][0]:
             print("[instagram-oauth] token_refresh_skipped reason=missing_token_or_expiry", flush=True)
             return
