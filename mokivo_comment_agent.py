@@ -11,46 +11,16 @@ PAGE = r'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport
 *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 15% -10%,#65172b66,transparent 42%),#090609;color:#fff1f4;font:15px system-ui;padding:18px}.wrap{max-width:850px;margin:auto}.muted{color:#bca9af}.panel{background:#170d12;border:1px solid #48202b;border-radius:15px;padding:16px;margin:14px 0}h1{font-size:27px}h2{font-size:17px;margin:0 0 12px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.btn{border:1px solid #8d2941;border-radius:9px;padding:10px 14px;background:linear-gradient(110deg,#70152b,#dc2c4f,#70152b);background-size:220% 220%;animation:flow 7s ease infinite;color:#fff;font-weight:800}.danger{background:#45202d;color:#ffc0ce}.alt{background:#29131d;color:#fff;border:1px solid #552638}.switch{display:flex;gap:10px;align-items:center;margin:13px 0}.item{border-top:1px solid #48202b;padding:14px 0}.comment{white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.small,.status{font-size:12px}.status{color:#ff91a4;min-height:18px}.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}a{color:#ff91a4}@keyframes flow{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}@media(prefers-reduced-motion:reduce){.btn{animation:none}}
 </style></head><body><main class="wrap"><div class="row"><span class="small">MOKIVO SPACE / COMMENT MANAGER</span><a href="/automation">Automation</a></div><h1>Comment control center</h1><p class="muted">Normal comments can receive public replies. Risky or uncertain comments wait for your approval. Existing work-related DM campaigns stay separate.</p>
 <section class="panel"><h2>Comment controls</h2><label class="switch"><input id="comments" type="checkbox" disabled> Enable AI comment review</label><label class="switch"><input id="auto" type="checkbox" disabled> Automatically reply to ordinary, low-risk comments</label><p class="small muted">Red-flag and uncertain comments are held. AI-generated public replies are only sent for comments classified as low-risk. These switches do not change your DM campaigns.</p><div id="settingsMsg" class="status"></div></section>
-<section class="panel"><div class="row"><h2>Voice assistant</h2><button id="voice" class="btn alt">Voice off</button></div><p class="small muted" id="voiceState">Voice announcements off. Tap Enable microphone to use voice commands.</p><button id="mic" class="btn alt">Enable microphone</button></section>
 <section class="panel"><div class="row"><h2>Needs your approval</h2><button id="refresh" class="btn alt">Refresh</button></div><div id="queue" class="muted">Loading…</div><div id="queueMsg" class="status"></div></section></main>
 <script>
-const $=x=>document.getElementById(x);let voiceOn=false,recognition=null,listening=false,lastSpoken='';
+const $=x=>document.getElementById(x);
 async function api(path,opts={}){const r=await fetch(path,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Request failed');return d}
-function say(t){if(!voiceOn||!('speechSynthesis'in window))return;lastSpoken=t;speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}
 async function settingsLoad(){try{const d=await api('/api/comments/settings');$('comments').checked=d.comments_enabled;$('auto').checked=d.auto_replies_enabled}catch(e){$('settingsMsg').textContent=e.message}finally{$('comments').disabled=false;$('auto').disabled=false}}
 async function settingsSave(which){const key=which==='comments_enabled'?'comments_enabled':'auto_replies_enabled';const value=key==='comments_enabled'?$ ('comments').checked:$('auto').checked;try{const d=await api('/api/comments/settings',{method:'POST',body:JSON.stringify({[key]:value})});$('settingsMsg').textContent='Saved. AI review '+(d.comments_enabled?'on':'off')+'; safe public replies '+(d.auto_replies_enabled?'on':'off')+'.'}catch(e){$('settingsMsg').textContent=e.message;settingsLoad()}}
 $('comments').onchange=()=>settingsSave('comments_enabled');$('auto').onchange=()=>settingsSave('auto_replies_enabled');
-async function queueLoad(){try{const d=await api('/api/comments/approvals');const root=$('queue');root.replaceChildren();if(!d.approvals.length){root.textContent='No comments waiting for approval.';return}for(const v of d.approvals){const item=document.createElement('div');item.className='item';const who=document.createElement('b');who.textContent='@'+(v.username||'unknown');const comment=document.createElement('div');comment.className='comment';comment.textContent=v.comment_text;const reason=document.createElement('div');reason.className='small muted';reason.textContent='Why held: '+v.reason;const reply=document.createElement('div');reply.className='small';reply.textContent='Suggested reply: '+(v.suggested_reply||'No reply suggested');const actions=document.createElement('div');actions.className='actions';const yes=document.createElement('button');yes.className='btn';yes.textContent='Approve & reply';yes.onclick=()=>resolve(v.id,'approve');const no=document.createElement('button');no.className='btn danger';no.textContent='Reject';no.onclick=()=>resolve(v.id,'reject');actions.append(yes,no);item.append(who,comment,reason,reply,actions);root.append(item);say('Approval needed. Comment from '+(v.username||'unknown')+'. '+v.comment_text)}}catch(e){$('queueMsg').textContent=e.message}}
+async function queueLoad(){try{const d=await api('/api/comments/approvals');const root=$('queue');root.replaceChildren();if(!d.approvals.length){root.textContent='No comments waiting for approval.';return}for(const v of d.approvals){const item=document.createElement('div');item.className='item';const who=document.createElement('b');who.textContent='@'+(v.username||'unknown');const comment=document.createElement('div');comment.className='comment';comment.textContent=v.comment_text;const reason=document.createElement('div');reason.className='small muted';reason.textContent='Why held: '+v.reason;const reply=document.createElement('div');reply.className='small';reply.textContent='Suggested reply: '+(v.suggested_reply||'No reply suggested');const actions=document.createElement('div');actions.className='actions';const yes=document.createElement('button');yes.className='btn';yes.textContent='Approve & reply';yes.onclick=()=>resolve(v.id,'approve');const no=document.createElement('button');no.className='btn danger';no.textContent='Reject';no.onclick=()=>resolve(v.id,'reject');actions.append(yes,no);item.append(who,comment,reason,reply,actions);root.append(item)}}catch(e){$('queueMsg').textContent=e.message}}
 async function resolve(id,decision){try{const d=await api('/api/comments/approvals/'+id+'/resolve',{method:'POST',body:JSON.stringify({decision})});$('queueMsg').textContent=d.message||'Updated.';queueLoad()}catch(e){$('queueMsg').textContent=e.message}}
 $('refresh').onclick=queueLoad;
-$('voice').onclick=()=>{voiceOn=!voiceOn;$('voice').textContent=voiceOn?'Voice on':'Voice off';$('voiceState').textContent=voiceOn?'Voice announcements on.':'Voice announcements off.';if(!voiceOn&&'speechSynthesis'in window)speechSynthesis.cancel();else say('Voice is on.')};
-function command(raw){const t=raw.toLowerCase();if(t.includes('mokivo comments on')){$('comments').checked=true;settingsSave('comments_enabled');say('Comment review on.')}else if(t.includes('mokivo comments off')){$('comments').checked=false;settingsSave('comments_enabled');say('Comment review off.')}else if(t.includes('mokivo replies on')){$('auto').checked=true;settingsSave('auto_replies_enabled');say('Safe public replies on.')}else if(t.includes('mokivo replies off')){$('auto').checked=false;settingsSave('auto_replies_enabled');say('Safe public replies off.')}else if(t.includes('mokivo voice on')){voiceOn=true;$('voice').textContent='Voice on';say('Voice is on.')}else if(t.includes('mokivo voice off')){voiceOn=false;$('voice').textContent='Voice off';if('speechSynthesis'in window)speechSynthesis.cancel()}else if(t.includes('repeat that')&&lastSpoken)say(lastSpoken)}
-$('mic').onclick=()=>{
- if(listening){
-  listening=false;
-  const active=recognition;
-  recognition=null;
-  if(active){active.onend=null;try{active.stop()}catch{}}
-  $('mic').textContent='Enable microphone';
-  $('voiceState').textContent='Microphone off.';
-  return;
- }
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){$('voiceState').textContent='Speech recognition is not supported in this browser. Use the switches instead.';return}
- recognition=new SR();
- recognition.lang='en-IN';
- recognition.continuous=true;
- recognition.interimResults=false;
- recognition.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)command(e.results[i][0].transcript)};
- recognition.onerror=e=>{
-  $('voiceState').textContent='Microphone: '+e.error;
-  if(e.error==='not-allowed'||e.error==='service-not-allowed'){listening=false;$('mic').textContent='Enable microphone'}
- };
- recognition.onend=()=>{if(listening)try{recognition.start()}catch{}};
- listening=true;
- try{recognition.start();$('mic').textContent='Disable microphone';$('voiceState').textContent='Listening. Say Mokivo comments on/off, Mokivo replies on/off, or Mokivo voice on/off.'}
- catch(e){listening=false;$('mic').textContent='Enable microphone';$('voiceState').textContent=e.message}
-};
 settingsLoad();queueLoad();setInterval(queueLoad,15000);
 </script></body></html>'''
 
