@@ -379,8 +379,10 @@ Allowed action types only:
 - campaign_update: keyword (string), message (string)
 - campaign_toggle: keyword (string), enabled (boolean)
 - campaign_delete: keyword (string)
-- list_status, list_posts, list_campaigns (no fields)\n- generate_script: brief, language, duration_seconds, tone, audience
+- list_status, list_posts, list_campaigns (no fields)
+- generate_script: brief, language, duration_seconds, tone, audience
 Rules:
+- When the user asks to make, write, or plan a Reel/video script, use generate_script and pass their brief; default to Hindi, 30 seconds, and a natural engaging tone if they do not specify.
 - If user is chatting, asking a general question, or intent is unclear, action=null and answer naturally.
 - Ask a brief clarification if a required value is missing. Never invent a DM message, keyword, or target post.
 - "DM anyone who comments" means configure_post_dm_rule with trigger_mode="all".
