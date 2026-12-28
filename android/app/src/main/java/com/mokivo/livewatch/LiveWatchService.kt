@@ -318,7 +318,7 @@ class LiveWatchService : Service() {
                     .any { approvalText == it || approvalText.startsWith("$it ") } ||
                     approvalText.contains("don't") || approvalText.contains("do not") || approvalText.contains("but no")
                 val positive = listOf("yes", "yeah", "yep", "yup", "haan", "han", "ha", "sure", "go ahead", "do it", "save it", "learn this", "remember it", "please do", "okay", "ok", "theek hai", "kar do", "bilkul")
-                    .any { inputText == it || inputText.startsWith("$it ") }
+                    .any { approvalText == it || approvalText.startsWith("$it ") }
                 if (negative) {
                     saveApprovalPending = false
                     pendingStyleDescription = ""
