@@ -23,6 +23,16 @@ def install_instagram_oauth(app, db, require_admin):
         state TEXT PRIMARY KEY, created_at REAL NOT NULL
     )""")
 
+    db("""CREATE TABLE IF NOT EXISTS instagram_accounts (
+        account_id TEXT PRIMARY KEY,
+        username TEXT NOT NULL DEFAULT '',
+        name TEXT NOT NULL DEFAULT '',
+        access_token TEXT NOT NULL,
+        expires_at REAL,
+        connected_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    )""")
+
     def redirect_uri():
         return os.getenv("INSTAGRAM_REDIRECT_URI", DEFAULT_REDIRECT).strip().rstrip("/")
 
@@ -44,6 +54,69 @@ def install_instagram_oauth(app, db, require_admin):
         if main_module is not None:
             main_module.TOKEN = token
             main_module.AUTH = {"Authorization": f"Bearer {token}"}
+
+    def set_active_account(account_id):
+        rows, _ = db(
+            "SELECT access_token,expires_at FROM instagram_accounts WHERE account_id=?",
+            (str(account_id),), True,
+        )
+        if not rows:
+            raise HTTPException(404, "Instagram account is not connected.")
+        account_token, expires_at = rows[0]
+        db(
+            "INSERT INTO settings(name,value) VALUES(?,?) "
+            "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+            ("active_instagram_account_id", str(account_id)),
+        )
+        set_runtime_token(account_token, expires_at)
+
+    @app.get("/instagram/accounts")
+    def instagram_accounts(_=Depends(require_admin)):
+        active_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("active_instagram_account_id",), True,
+        )
+        active_id = str(active_rows[0][0]) if active_rows else ""
+        rows, _ = db(
+            "SELECT account_id,username,name,expires_at,connected_at "
+            "FROM instagram_accounts ORDER BY username,account_id", fetch=True,
+        )
+        return {
+            "active_account_id": active_id,
+            "accounts": [
+                {"id": str(row[0]), "username": str(row[1] or ""),
+                 "name": str(row[2] or ""), "expires_at": row[3],
+                 "connected_at": row[4], "active": str(row[0]) == active_id}
+                for row in rows
+            ],
+        }
+
+    @app.post("/instagram/accounts/{account_id}/activate")
+    def activate_instagram_account(account_id: str, _=Depends(require_admin)):
+        set_active_account(account_id)
+        return {"ok": True, "active_account_id": str(account_id)}
+
+    @app.get("/instagram/accounts/manage", response_class=HTMLResponse)
+    def manage_instagram_accounts(_=Depends(require_admin)):
+        return HTMLResponse("""<!doctype html><html><meta name="viewport" content="width=device-width,initial-scale=1">
+        <title>Mokivo · Instagram accounts</title><style>
+        *{box-sizing:border-box}body{margin:0;background:#09090d;color:#f7f2f4;font:15px system-ui;padding:22px}
+        main{max-width:680px;margin:auto}.panel{background:#151117;border:1px solid #49202c;border-radius:18px;padding:18px;margin:14px 0}
+        h1{font-size:25px;margin:4px 0 8px}.muted{color:#b9aab0;line-height:1.5}
+        button,a{border:1px solid #8f293e;border-radius:11px;padding:11px 14px;background:linear-gradient(110deg,#7d172c,#e52c4d,#641126);background-size:200% 200%;color:white;font-weight:700;text-decoration:none;cursor:pointer}
+        .account{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid #38232a}
+        .account small{display:block;color:#b9aab0;margin-top:3px}.active{color:#ff7188;font-size:12px;font-weight:800}
+        #msg{color:#ff9bad;min-height:22px}@media(max-width:480px){.account{align-items:flex-start;flex-direction:column}}
+        </style><main><h1>Instagram accounts</h1><p class="muted">Connect eligible Business or Creator accounts through Meta. Each connection is stored separately; choose which account Mokivo should operate.</p>
+        <section class="panel"><button onclick="location.href='/instagram/connect'">＋ Connect another Instagram account</button></section>
+        <section class="panel"><h3>Connected accounts</h3><div id="accounts" class="muted">Loading…</div><p id="msg"></p></section>
+        <p><a href="/jarvis">← Back to Jarvis</a></p></main><script>
+        async function load(){const root=document.getElementById('accounts'),msg=document.getElementById('msg');try{
+          const r=await fetch('/instagram/accounts');if(!r.ok)throw Error('Could not load accounts ('+r.status+')');const d=await r.json();
+          if(!d.accounts.length){root.textContent='No Instagram accounts connected yet.';return}
+          root.innerHTML='';for(const a of d.accounts){const row=document.createElement('div');row.className='account';const info=document.createElement('div');const name=document.createElement('strong');name.textContent='@'+(a.username||a.id);info.append(name);const meta=document.createElement('small');meta.textContent=a.name||'Instagram professional account';info.append(meta);if(a.active){const tag=document.createElement('span');tag.className='active';tag.textContent='ACTIVE';info.append(tag)}
+          const btn=document.createElement('button');btn.textContent=a.active?'Selected':'Switch to this';btn.disabled=a.active;btn.onclick=async()=>{btn.disabled=true;try{const x=await fetch('/instagram/accounts/'+encodeURIComponent(a.id)+'/activate',{method:'POST'});if(!x.ok)throw Error('Switch failed ('+x.status+')');msg.textContent='Active account switched.';await load()}catch(e){msg.textContent=e.message;btn.disabled=false}};row.append(info,btn);root.append(row)}
+        }catch(e){root.textContent=e.message}}load();</script></html>""")
 
     # Restore the connected token after a Render restart.
     try:
@@ -291,7 +364,46 @@ def install_instagram_oauth(app, db, require_admin):
 
                 expires_in = int(long_payload.get("expires_in") or 0)
                 expires_at = time.time() + expires_in if expires_in > 0 else None
-                set_runtime_token(long_token, expires_at)
+                # Discover all eligible professional Instagram accounts available
+                # to this Meta authorization and save each as its own connection.
+                accounts_response = await client.get(
+                    f"{GRAPH}/me/assigned_instagram_accounts",
+                    headers={"Authorization": f"Bearer {long_token}"},
+                    params={"fields": "id,username,name"},
+                )
+                account_payload = accounts_response.json()
+                discovered = account_payload.get("data", []) if isinstance(account_payload, dict) else []
+                if accounts_response.is_error or not discovered:
+                    detail = ((account_payload.get("error") or {}).get("message")
+                              if isinstance(account_payload, dict) else None)
+                    return HTMLResponse(
+                        "<h2>No eligible Instagram professional account was found.</h2><p>"
+                        + html.escape(str(detail or "Check Meta access, account type and permissions."))
+                        + "</p><p>No account was added.</p>",
+                        status_code=400,
+                    )
+                now = time.time()
+                for account in discovered:
+                    account_id = str(account.get("id") or "").strip()
+                    if not account_id:
+                        continue
+                    db(
+                        "INSERT INTO instagram_accounts(account_id,username,name,access_token,expires_at,connected_at,updated_at) "
+                        "VALUES(?,?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET "
+                        "username=excluded.username,name=excluded.name,access_token=excluded.access_token,"
+                        "expires_at=excluded.expires_at,updated_at=excluded.updated_at",
+                        (account_id, str(account.get("username") or ""),
+                         str(account.get("name") or ""), long_token, expires_at, now, now),
+                    )
+                active_rows, _ = db(
+                    "SELECT value FROM settings WHERE name=?",
+                    ("active_instagram_account_id",), True,
+                )
+                active_id = str(active_rows[0][0]) if active_rows else ""
+                valid_ids = {str(x.get("id")) for x in discovered if x.get("id")}
+                if active_id not in valid_ids:
+                    active_id = str(discovered[0].get("id") or "")
+                set_active_account(active_id)
 
             expiry_note = (
                 "Mokivo received a long-lived token. "
@@ -310,8 +422,9 @@ def install_instagram_oauth(app, db, require_admin):
                 <p>"""
                 + html.escape(expiry_note)
                 + """</p>
-                <p>Your token was saved securely on the Mokivo server. Return to AI Studio and sync Reel performance.</p>
-                <p><a style="color:#67e8f9" href="/ai-studio">Open AI Studio</a></p></body></html>"""
+                <p>Your connected Instagram accounts were saved separately on the Mokivo server.</p>
+                <p><a style="color:#ff7188" href="/instagram/accounts/manage">Manage Instagram accounts</a></p>
+                <p><a style="color:#ff7188" href="/jarvis">Return to Jarvis</a></p></body></html>"""
             )
         except Exception as exc:
             return HTMLResponse(
