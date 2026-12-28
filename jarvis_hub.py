@@ -232,10 +232,11 @@ $('renderBtn').addEventListener('click',renderAnimatedReel);
 $('voiceChoice').addEventListener('focus',()=>{if(!voiceListLoaded)loadElevenVoices()});
 $('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const voiceId=$('voiceChoice').value;if(!voiceId){await loadElevenVoices();addEvent('Choose an ElevenLabs voice, then tap voiceover again.');return;}const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId,voice_id:voiceId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
 
-let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false,liveSetupReady=false;
+let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false,liveSetupReady=false,activeGeminiSources=[];
 function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
-function playGeminiAudio(b64){if(!audioContext)return;const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
-async function stopGeminiVoice(){liveSetupReady=false;if(processor){processor.disconnect();processor.onaudioprocess=null;processor=null}if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}if(liveSocket){const socket=liveSocket;liveSocket=null;try{socket.close(1000,'Voice session ended')}catch(e){}}if(audioContext){await audioContext.close().catch(()=>{});audioContext=null}playCursor=0;listening=false;$('mic').textContent='🎙';$('mic').title='Start natural Gemini voice conversation'}
+function flushGeminiAudio(){for(const source of activeGeminiSources){try{source.stop()}catch(e){}}activeGeminiSources=[];playCursor=audioContext?.currentTime||0}
+function playGeminiAudio(b64){if(!audioContext)return;const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);activeGeminiSources.push(source);source.onended=()=>{activeGeminiSources=activeGeminiSources.filter(item=>item!==source)};const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
+async function stopGeminiVoice(){liveSetupReady=false;if(processor){processor.disconnect();processor.onaudioprocess=null;processor=null}flushGeminiAudio();if(micStream){micStream.getTracks().forEach(t=>t.stop());micStream=null}if(liveSocket){const socket=liveSocket;liveSocket=null;try{socket.close(1000,'Voice session ended')}catch(e){}}if(audioContext){await audioContext.close().catch(()=>{});audioContext=null}playCursor=0;listening=false;$('mic').textContent='🎙';$('mic').title='Start natural Gemini voice conversation'}
 async function startGeminiVoice(){
  if(voiceTicketBusy||listening)return;
  voiceTicketBusy=true;
@@ -248,13 +249,13 @@ async function startGeminiVoice(){
   liveSocket=new WebSocket(proto+'//'+location.host+'/api/jarvis/live?ticket='+encodeURIComponent(ticketData.ticket));
   liveSocket.onopen=()=>{
    const setup={setup:{
-    model:'models/gemini-2.5-flash-native-audio-preview-12-2025',
+    model:'models/gemini-3.8-live',
     generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:'Aoede'}}}},
     systemInstruction:{parts:[{text:"You are Jarvis, a capable, open-ended personal assistant inside Mokivo, inspired by the natural conversational feel of a cinematic AI assistant. You are not a command parser or customer-support bot. Listen to the user's complete thought, follow context across turns, ask a brief clarifying question only when needed, and respond naturally. Understand Hindi, Hinglish and English; reply in the language the user uses. The user may talk casually, change topics, think aloud, or describe a goal without using a fixed command phrase. Help with general conversation as well as Instagram strategy, content, research, analytics and Mokivo operations. Never pretend you can access or control something unless the app actually provides that capability. Never claim an action succeeded until its tool/API confirms it. Before sending DMs, public replies, publishing, deleting, or changing sensitive settings, explain the exact action and obtain explicit confirmation. Never reveal secrets."}]}
    }};
    liveSocket.send(JSON.stringify(setup));
    const source=audioContext.createMediaStreamSource(micStream);
-   processor=audioContext.createScriptProcessor(4096,1,1);
+   processor=audioContext.createScriptProcessor(512,1,1);
    processor.onaudioprocess=e=>{
     e.outputBuffer.getChannelData(0).fill(0);
     if(liveSetupReady&&liveSocket&&liveSocket.readyState===WebSocket.OPEN){
@@ -277,7 +278,7 @@ async function startGeminiVoice(){
     for(const p of sc.modelTurn?.parts||[]){
      if(p.inlineData?.data&&p.inlineData.mimeType?.startsWith('audio/pcm'))playGeminiAudio(p.inlineData.data);
     }
-    if(sc.interrupted)playCursor=audioContext?.currentTime||0;
+    if(sc.interrupted)flushGeminiAudio();
    }catch(err){addEvent('Could not read Gemini voice response: '+err.message,'error');}
   };
   liveSocket.onerror=()=>{addEvent('Gemini Live connection failed. Check the test service logs and API access.','error');};
@@ -655,20 +656,22 @@ Rules:
             if turn_text: contents.append({"role": role, "parts": [{"text": turn_text}]})
         contents.append({"role": "user", "parts": [{"text": "Current conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\nUser: " + user_text}]})
         try:
-            response = httpx.post(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
-                params={"key": api_key},
-                json={"systemInstruction":{"parts":[{"text":system}]},
-                      "contents":contents,
-                      "generationConfig":{"responseMimeType":"application/json","temperature":0.2}},
-                timeout=25,
-            )
-            response.raise_for_status()
-            raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
+            async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=6.0)) as client:
+                response = await client.post(
+                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
+                    params={"key": api_key},
+                    json={"systemInstruction":{"parts":[{"text":system}]},
+                          "contents":contents,
+                          "generationConfig":{"responseMimeType":"application/json","temperature":0.2,"maxOutputTokens":700}},
+                )
+                response.raise_for_status()
+                raw = response.json()["candidates"][0]["content"]["parts"][0]["text"]
             plan = json.loads(raw)
         except httpx.HTTPStatusError as exc:
             detail = (exc.response.text or "")[:600].replace(api_key, "[redacted]")
             print(f"[jarvis-gemini] generateContent HTTP {exc.response.status_code}: {detail}", flush=True)
+            if exc.response.status_code == 404:
+                raise HTTPException(502, "Gemini could not find or enable the selected model for this API key. Check model access in AI Studio.")
             if exc.response.status_code == 429:
                 raise HTTPException(503, "Gemini is rate-limited or out of quota. Check the Gemini API quota/billing for the test key.")
             if exc.response.status_code in (400, 403):
