@@ -266,7 +266,7 @@ def handle(account_id, comment):
             )
         except httpx.HTTPError as exc:
             public_status = f"failed: {type(exc).__name__}"
-    if setting("public_replies") == "1":
+        db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
         try:
             public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20,
                                 data={"message": setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")})
