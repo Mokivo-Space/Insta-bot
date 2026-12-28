@@ -1,4 +1,5 @@
 import html
+import hashlib
 import asyncio
 import json
 import os
@@ -1024,6 +1025,74 @@ Rules:
             return
         db("CREATE TABLE IF NOT EXISTS mokivo_reel_learning_library (id TEXT PRIMARY KEY, title TEXT NOT NULL, source_url TEXT NOT NULL DEFAULT '', analysis_json TEXT NOT NULL, user_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
         reel_library_table_ready = True
+
+    live_watch_tables_ready = False
+    def ensure_live_watch_tables():
+        nonlocal live_watch_tables_ready
+        if live_watch_tables_ready:
+            return
+        pk = "BIGSERIAL" if bool(os.getenv("DATABASE_URL", "").strip()) else "INTEGER"
+        db("CREATE TABLE IF NOT EXISTS mokivo_live_watch_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL, expires_at REAL NOT NULL, active INTEGER NOT NULL DEFAULT 1, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+        db("CREATE TABLE IF NOT EXISTS mokivo_live_watch_frames (id " + pk + " PRIMARY KEY, session_id TEXT NOT NULL, image_base64 TEXT NOT NULL, captured_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+        live_watch_tables_ready = True
+
+    def live_watch_token(request):
+        auth = request.headers.get("authorization", "")
+        return auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+
+    def find_live_watch_session(token):
+        if not token:
+            return None
+        ensure_live_watch_tables()
+        digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        rows, _ = db("SELECT id,expires_at,active FROM mokivo_live_watch_sessions WHERE token_hash=?", (digest,), True)
+        if not rows or not rows[0][2] or float(rows[0][1] or 0) < time.time():
+            return None
+        return str(rows[0][0])
+
+    @router.post("/api/jarvis/live-watch/start")
+    def start_android_live_watch(_=Depends(require_admin)):
+        ensure_live_watch_tables()
+        session_id = secrets.token_urlsafe(12)
+        token = secrets.token_urlsafe(32)
+        db("INSERT INTO mokivo_live_watch_sessions(id,token_hash,expires_at,active) VALUES(?,?,?,1)",
+           (session_id, hashlib.sha256(token.encode("utf-8")).hexdigest(), time.time()+4*3600))
+        return {"session_id":session_id,"ticket":token,"expires_in":14400,"upload_interval_seconds":2}
+
+    @router.post("/api/jarvis/live-watch/frame")
+    async def upload_android_live_watch_frame(request: Request):
+        token = live_watch_token(request)
+        session_id = find_live_watch_session(token)
+        if not session_id:
+            raise HTTPException(401,"Live Watch session expired. Start a new session from the companion app.")
+        raw = await request.body()
+        if not raw or len(raw) > 512000:
+            raise HTTPException(413,"Live Watch frames must be JPEG images under 500 KB.")
+        if not raw.startswith(b"\\xff\\xd8\\xff"):
+            raise HTTPException(400,"Live Watch accepts JPEG frames only.")
+        encoded = base64.b64encode(raw).decode("ascii")
+        db("INSERT INTO mokivo_live_watch_frames(session_id,image_base64) VALUES(?,?)",(session_id,encoded))
+        db("DELETE FROM mokivo_live_watch_frames WHERE session_id=? AND id NOT IN (SELECT id FROM mokivo_live_watch_frames WHERE session_id=? ORDER BY id DESC LIMIT 8)",(session_id,session_id))
+        return {"ok":True,"saved":True}
+
+    @router.get("/api/jarvis/live-watch/latest")
+    def latest_android_live_watch_frames(_=Depends(require_admin)):
+        ensure_live_watch_tables()
+        rows, _ = db("SELECT id FROM mokivo_live_watch_sessions WHERE active=1 AND expires_at>? ORDER BY created_at DESC LIMIT 1",(time.time(),),True)
+        if not rows:
+            return {"active":False,"frames":[]}
+        session_id = str(rows[0][0])
+        frames, _ = db("SELECT image_base64,captured_at FROM mokivo_live_watch_frames WHERE session_id=? ORDER BY id ASC",(session_id,),True)
+        return {"active":True,"frames":[{"name":"Android Live Watch frame "+str(i+1),"mime":"image/jpeg","timestamp_seconds":i*2,"data":"data:image/jpeg;base64,"+str(row[0]),"captured_at":str(row[1] or "")} for i,row in enumerate(frames)]}
+
+    @router.post("/api/jarvis/live-watch/stop")
+    async def stop_android_live_watch(request: Request):
+        token = live_watch_token(request)
+        session_id = find_live_watch_session(token)
+        if not session_id:
+            return {"ok":True,"stopped":True}
+        db("UPDATE mokivo_live_watch_sessions SET active=0 WHERE id=?",(session_id,))
+        return {"ok":True,"stopped":True}
 
     @router.post("/api/jarvis/reel-library")
     async def save_reel_learning(request: Request, _=Depends(require_admin)):
