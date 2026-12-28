@@ -65,7 +65,18 @@ def install_competitor_intel(app, db, require_admin):
         accounts = data.get("data", [])
         if not accounts:
             raise HTTPException(404, "No connected Instagram professional account found.")
-        return str(accounts[0]["id"])
+        active_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("active_instagram_account_id",), True,
+        )
+        active_id = str(active_rows[0][0]) if active_rows else ""
+        account = next(
+            (item for item in accounts if str(item.get("id")) == active_id),
+            None,
+        ) if active_id else accounts[0]
+        if account is None:
+            raise HTTPException(409, "The selected Instagram account is not available with this Meta connection. Reconnect that account.")
+        return str(account["id"])
 
     async def fetch_profile(client: httpx.AsyncClient, ig_id: str, handle: str) -> int:
         fields = f"business_discovery.username({handle}){{username,name,followers_count,media_count,media.limit(12){{id,caption,media_type,media_product_type,permalink,timestamp,like_count,comments_count}}}}"
