@@ -6,6 +6,8 @@ on:
       - backup-before-ai-studio-2026-12-28
     paths:
       - 'android/**'
+      - 'main.py'
+      - 'jarvis_hub.py'
       - '.github/workflows/build-live-watch.yml'
 permissions:
   contents: read
