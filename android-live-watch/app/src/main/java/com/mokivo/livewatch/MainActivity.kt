@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             textSize = 14f
             setPadding(0, 0, 0, 18)
         })
-        server = field("Mokivo server URL", "https://mokivo-ai-test.onrender.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        server = field("Mokivo server URL", intent?.data?.getQueryParameter("server") ?: "https://mokivo-ai-test.onrender.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         username = field("Mokivo dashboard username", "admin")
         password = field("Mokivo dashboard password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         root.addView(Button(this).apply {
@@ -71,6 +71,13 @@ class MainActivity : Activity() {
         }
         root.addView(status)
         setContentView(root)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val suppliedServer = intent?.data?.getQueryParameter("server")
+        if (suppliedServer != null && ::server.isInitialized) server.setText(suppliedServer)
     }
 
     private fun startSession() {
