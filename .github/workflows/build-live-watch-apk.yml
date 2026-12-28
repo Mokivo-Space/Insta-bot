@@ -1,0 +1,33 @@
+name: Build Mokivo Live Watch APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - backup-before-ai-studio-2026-12-28
+    paths:
+      - "android-live-watch/**"
+      - ".github/workflows/build-live-watch-apk.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/gradle-build-action@v3
+        with:
+          gradle-version: "8.9"
+      - name: Build debug APK
+        run: gradle --no-daemon :app:assembleDebug
+        working-directory: android-live-watch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mokivo-live-watch-debug-apk
+          path: android-live-watch/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
