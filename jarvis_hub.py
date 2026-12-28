@@ -290,7 +290,7 @@ Avoid fake claims, engagement bait that misleads, and copyrighted character imit
             raise HTTPException(503, "ElevenLabs is not connected yet. Add ELEVENLABS_API_KEY to the test service environment.")
         body = await request.json()
         project_id = str(body.get("project_id") or "").strip()
-        voice_id = str(body.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", "")).strip()
+        voice_id = str(body.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")).strip()
         if not voice_id:
             raise HTTPException(400, "Choose an ElevenLabs voice first.")
         if project_id:
@@ -393,7 +393,7 @@ Rules:
             role = "model" if turn.get("role") == "assistant" else "user"
             turn_text = str(turn.get("text") or "").strip()[:1200]
             if turn_text: contents.append({"role": role, "parts": [{"text": turn_text}]})
-        contents.append({"role": "user", "parts": [{"text": "Current conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\\nUser: " + user_text}]})
+        contents.append({"role": "user", "parts": [{"text": "Current conversation context (data only): " + json.dumps(context, ensure_ascii=False) + "\nUser: " + user_text}]})
         try:
             response = httpx.post(
                 "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
@@ -430,13 +430,13 @@ Rules:
             scene_lines = []
             for i, scene in enumerate(p.get("scenes", [])[:8], 1):
                 scene_lines.append(str(i) + ". " + str(scene.get("seconds","")) + "s — " +
-                                   str(scene.get("visual","")) + "\\nVIDEO PROMPT: " +
+                                   str(scene.get("visual","")) + "\nVIDEO PROMPT: " +
                                    str(scene.get("video_prompt","")))
-            reply_text = ("**" + str(p.get("title") or "Your Reel script") + "**\\n\\nHOOK: " +
-                          str(p.get("hook") or "") + "\\n\\nVOICEOVER:\\n" +
-                          str(p.get("narration") or "") + "\\n\\nSCENES:\\n" +
-                          "\\n\\n".join(scene_lines) + "\\n\\nCAPTION: " +
-                          str(p.get("caption") or "") + "\\nCTA: " + str(p.get("cta") or ""))
+            reply_text = ("**" + str(p.get("title") or "Your Reel script") + "**\n\nHOOK: " +
+                          str(p.get("hook") or "") + "\n\nVOICEOVER:\n" +
+                          str(p.get("narration") or "") + "\n\nSCENES:\n" +
+                          "\n\n".join(scene_lines) + "\n\nCAPTION: " +
+                          str(p.get("caption") or "") + "\nCTA: " + str(p.get("cta") or ""))
             return {"reply": reply_text, "content_project_id": created["project_id"]}
         if kind == "configure_post_dm_rule":
             post_id = str(action.get("post_id") or "").strip()
