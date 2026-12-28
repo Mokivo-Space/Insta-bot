@@ -92,9 +92,9 @@ async function renderAnimatedReel(){
   const project=await getContentProject(),scenes=Array.isArray(project.scenes)?project.scenes:[];
   if(!scenes.length)throw new Error('This script has no scene plan to animate.');
   const canvas=document.createElement('canvas');canvas.width=720;canvas.height=1280;const ctx=canvas.getContext('2d');
-  const palette=project.visual_design?.palette||['#101827','#1b3550','#f3f0e8','#7de2d1'];const duration=Math.max(8,Math.min(45,scenes.reduce((n,x)=>n+Math.max(2,Number(x.seconds)||4),0)));
+  const palette=project.visual_design?.palette||['#101827','#1b3550','#f3f0e8','#7de2d1'];const duration=Math.max(8,Math.min(45,scenes.reduce((n,x)=>n+Math.max(2,Number(x.seconds)||4),0)));let audioDuration=0;
   const fps=30,stream=canvas.captureStream(fps),tracks=[...stream.getVideoTracks()];let audioCtx=null,audioSource=null;
-  try{const audioRes=await fetch('/api/jarvis/content/audio/'+encodeURIComponent(lastContentProjectId));if(audioRes.ok){const bytes=await audioRes.arrayBuffer();audioCtx=new AudioContext();await audioCtx.resume();const decoded=await audioCtx.decodeAudioData(bytes);const dest=audioCtx.createMediaStreamDestination();audioSource=audioCtx.createBufferSource();audioSource.buffer=decoded;audioSource.connect(dest);audioSource.connect(audioCtx.destination);tracks.push(...dest.stream.getAudioTracks());}}
+  try{const audioRes=await fetch('/api/jarvis/content/audio/'+encodeURIComponent(lastContentProjectId));if(audioRes.ok){const bytes=await audioRes.arrayBuffer();audioCtx=new AudioContext();await audioCtx.resume();const decoded=await audioCtx.decodeAudioData(bytes);audioDuration=decoded.duration;const dest=audioCtx.createMediaStreamDestination();audioSource=audioCtx.createBufferSource();audioSource.buffer=decoded;audioSource.connect(dest);audioSource.connect(audioCtx.destination);tracks.push(...dest.stream.getAudioTracks());}}
   catch(e){addEvent('No saved voiceover found; rendering visuals without audio.');}
   const combined=new MediaStream(tracks);const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')?'video/webm;codecs=vp9,opus':(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')?'video/webm;codecs=vp8,opus':'video/webm');
   const recorder=new MediaRecorder(combined,{mimeType:mime,videoBitsPerSecond:4500000});const chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
@@ -571,7 +571,7 @@ Rules:
             result = ("SCRIPT: " + str(p.get("title") or "Your Reel script") +
                       "\n\nHOOK: " + str(p.get("hook") or "") +
                       "\n\nVOICEOVER:\n" + str(p.get("narration") or "") +
-                      "\n\nSCENES (paste prompts into Google Flow):\n" +
+                      "\n\nANIMATED DESIGN SCENES:\n" +
                       "\n\n".join(scene_lines) + "\n\nCAPTION: " +
                       str(p.get("caption") or "") + "\nCTA: " + str(p.get("cta") or ""))
             return {"ok":True,"reply":result,"content_project_id":created["project_id"]}
