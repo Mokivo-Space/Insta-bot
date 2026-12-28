@@ -35,6 +35,10 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
     def needs_auth(_=Depends(lambda: (_ for _ in ()).throw(HTTPException(401, "no")))):
         return {"ok": True}
 
+    @app.post("/write")
+    def write(_=Depends(require_admin)):
+        return {"ok": True}
+
     client = TestClient(app)
     page = client.get("/security")
     assert page.status_code == 200
@@ -59,8 +63,13 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
     assert client.get("/openapi.json").status_code == 404
 
     assert client.get("/needs-auth").status_code == 401
+    assert client.post("/write").status_code == 403
+    assert client.post("/write", headers={"origin": "https://attacker.example"}).status_code == 403
+    assert client.post("/write", headers={"origin": "http://testserver"}).status_code == 200
     events = client.get("/api/security/events").json()["events"]
     assert any(event["event"] == "authentication_failed" for event in events)
+    assert any(event["event"] == "csrf_blocked" for event in events)
+    assert any(event["event"] == "state_change" for event in events)
 
 
 def test_rate_limit_returns_429(tmp_path):
