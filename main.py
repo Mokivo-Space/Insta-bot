@@ -226,7 +226,7 @@ def handle(account_id, comment):
         db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
            ("held: comment review error", "held: review error", "held: review error", comment_id))
         return
-    rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
+    
         rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
     matched = next(((keyword, message) for keyword, message in rows
                     if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", comment_text, re.I)), None)
