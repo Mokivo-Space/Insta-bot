@@ -8,7 +8,8 @@ from urllib.parse import quote
 import websockets
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
+import base64
 
 
 PAGE = r"""<!doctype html>
@@ -33,6 +34,7 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <section class="panel"><h3>Jarvis assistant</h3><div class="chat" id="chat" aria-live="polite"><div class="bubble jarvis"><small>JARVIS</small>I'm here. Talk normally — ask questions, think out loud, brainstorm, or tell me what you want done. You don't need exact commands.</div></div>
 <form class="composer" id="commandForm"><button class="iconbtn" id="mic" type="button" title="Voice input. Microphone permission is requested by your browser." aria-label="Start voice input">🎙</button><input id="command" autocomplete="off" placeholder="Tell Jarvis what you need…" maxlength="700"><button class="send" id="send" type="submit">Send</button></form>
 <div class="quick"><button data-command="Make me a Reel script using what has performed best">Make a script</button><button data-command="Analyse my latest Reel performance and learn">Analyse my Reels</button><button data-command="Show my automation status">System status</button><button data-command="Enable comment monitoring">Comment monitoring</button></div>
+<div class="quick" id="contentTools" style="display:none"><button class="action" id="voiceoverBtn" title="Generate a voiceover from the latest Claude script using ElevenLabs.">Make ElevenLabs voiceover</button><audio id="voicePreview" controls style="display:none;max-width:100%"></audio></div>
 <div class="permission">Sensitive actions — such as enabling automatic public replies, sending messages or pausing automation — require a separate confirmation. Microphone access is controlled by Android/browser permissions.</div></section>
 <aside class="side-stack">
 <section class="panel"><h3>Learning engine</h3><div class="metric"><span>Reels in memory</span><strong id="reelCount">—</strong></div><div class="metric"><span>Tracked competitor profiles</span><strong id="competitorCount">—</strong></div><div class="metric"><span>Background learning</span><strong id="learningState">Checking…</strong></div><div class="metric"><span>Last learning run</span><strong id="lastRun">—</strong></div><p class="muted">Uses available account insights and public signals from profiles you track. Caption hooks can be analysed; spoken hooks need transcript access.</p><div class="actionrow"><button class="action" id="learnNow" title="Sync your Reels and tracked public competitor signals now.">Learn now</button><button class="action" id="refresh" title="Refresh system status without changing settings.">Refresh status</button></div></section>
@@ -49,8 +51,10 @@ function renderApprovals(items){const root=$('approvals');root.innerHTML='';if(!
 function addEvent(text,type=''){const el=document.createElement('div');el.className='event '+type;const dot=document.createElement('i'),span=document.createElement('span');span.textContent=text;el.append(dot,span);$('activity').prepend(el);while($('activity').children.length>5)$('activity').lastChild.remove()}
 async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';$('dmBotState').textContent=d.bot_paused?'Paused':'On';$('publicState').textContent=d.public_replies?'On':'Off';renderApprovals(d.approvals||[]);(d.events||[]).forEach(x=>{const key=x.status+'|'+x.summary;if(!seenEvents.has(key)){seenEvents.add(key);addEvent(x.summary,x.status==='error'?'error':'');}});}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
 async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';const history=conversation.slice(-8);conversation.push({role:'user',text});
+let generatedProjectId=null;
 try{
  const plan=await api('/api/jarvis/agent',{text,history});
+ if(plan.content_project_id){generatedProjectId=plan.content_project_id;lastContentProjectId=generatedProjectId;$('contentTools').style.display='flex';}
  if(plan.confirmation_required){
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
      const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
@@ -67,6 +71,8 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
+let lastContentProjectId=null;
+$('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
 let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false;
 function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
 function playGeminiAudio(b64){const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
@@ -194,6 +200,143 @@ def install_jarvis_hub(app, db, require_admin):
         return {"ok":True,"message":f"Campaign {keyword} {verb}."}
 
 
+
+    # Content projects stay in the existing app database; no separate dashboard is created.
+    db("CREATE TABLE IF NOT EXISTS mokivo_content_projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, script_json TEXT NOT NULL, audio_base64 TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+
+    async def create_claude_project(brief, language="Hindi", duration=30, tone="natural, engaging", audience="Indian Instagram viewers"):
+        api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(503, "Claude scriptwriting is not configured. The test service needs OPENROUTER_API_KEY.")
+        brief = str(brief or "").strip()[:1500]
+        if not brief:
+            raise HTTPException(400, "Tell Jarvis what the Reel should be about.")
+        duration = max(10, min(90, int(duration or 30)))
+        system = """You are Claude, Mokivo's short-form video scriptwriter and director.
+Create original Instagram Reel concepts for a mobile-first Indian audience.
+Return ONLY valid JSON with keys: title, hook, narration, scenes, on_screen_text, caption, hashtags, cta.
+scenes must be an array of objects with: seconds, visual, camera, video_prompt, dialogue_or_vo.
+Make each video_prompt independently usable in a text-to-video or image-to-video generator.
+Keep the narration speakable, concise, natural and culturally grounded. Match the requested language.
+Avoid fake claims, engagement bait that misleads, and copyrighted character imitation."""
+        user = {
+            "brief": brief, "language": language, "duration_seconds": duration,
+            "tone": tone, "audience": audience,
+            "format": "vertical 9:16 Instagram Reel",
+            "requirements": "Strong first 2-second hook, clear progression, visual scene prompts, natural CTA."
+        }
+        try:
+            async with httpx.AsyncClient(timeout=55) as client:
+                response = await client.post(
+                    "https://openrouter.ai/api/v1/chat/completions",
+                    headers={"Authorization": "Bearer " + api_key, "Content-Type": "application/json",
+                             "X-Title": "Mokivo Jarvis"},
+                    json={"model": "anthropic/claude-sonnet-5.6",
+                          "messages": [{"role":"system","content":system},
+                                       {"role":"user","content":json.dumps(user, ensure_ascii=False)}],
+                          "temperature":0.75, "max_tokens":2400}
+                )
+            response.raise_for_status()
+            raw = response.json()["choices"][0]["message"]["content"]
+            if isinstance(raw, list):
+                raw = "".join(str(x.get("text","")) for x in raw if isinstance(x,dict))
+            raw = str(raw).strip()
+            if raw.startswith("```"):
+                raw = raw.split("\n",1)[1].rsplit("```",1)[0].strip()
+            project = json.loads(raw)
+            if not isinstance(project, dict) or not isinstance(project.get("scenes"), list):
+                raise ValueError("Claude returned an incomplete script")
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(502, "Claude could not create the script: " + type(exc).__name__)
+        project_id = secrets.token_urlsafe(12)
+        db("INSERT INTO mokivo_content_projects(id,title,script_json) VALUES(?,?,?)",
+           (project_id, str(project.get("title") or "Untitled Reel")[:160],
+            json.dumps(project, ensure_ascii=False)))
+        return {"project_id": project_id, "project": project}
+
+    @router.get("/api/jarvis/content/latest")
+    def latest_content_project(_=Depends(require_admin)):
+        rows, _ = db("SELECT id,title,script_json,created_at FROM mokivo_content_projects ORDER BY created_at DESC LIMIT 1", fetch=True)
+        if not rows:
+            return {"project": None}
+        try:
+            project = json.loads(rows[0][2])
+        except Exception:
+            project = {}
+        return {"project_id": rows[0][0], "title": rows[0][1], "project": project, "created_at": str(rows[0][3] or "")}
+
+    @router.get("/api/jarvis/content/voices")
+    async def elevenlabs_voices(_=Depends(require_admin)):
+        api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(503, "ElevenLabs is not connected yet. Add ELEVENLABS_API_KEY to the test service environment.")
+        try:
+            async with httpx.AsyncClient(timeout=25) as client:
+                response = await client.get("https://api.elevenlabs.io/v2/voices",
+                                            headers={"xi-api-key": api_key})
+            response.raise_for_status()
+            data = response.json()
+            return {"voices": [{"voice_id": v.get("voice_id"), "name": v.get("name"),
+                                "category": v.get("category")} for v in data.get("voices", [])]}
+        except Exception as exc:
+            raise HTTPException(502, "Could not load ElevenLabs voices: " + type(exc).__name__)
+
+    @router.post("/api/jarvis/content/voiceover")
+    async def create_elevenlabs_voiceover(request: Request, _=Depends(require_admin)):
+        api_key = os.getenv("ELEVENLABS_API_KEY", "").strip()
+        if not api_key:
+            raise HTTPException(503, "ElevenLabs is not connected yet. Add ELEVENLABS_API_KEY to the test service environment.")
+        body = await request.json()
+        project_id = str(body.get("project_id") or "").strip()
+        voice_id = str(body.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", "")).strip()
+        if not voice_id:
+            raise HTTPException(400, "Choose an ElevenLabs voice first.")
+        if project_id:
+            rows, _ = db("SELECT script_json FROM mokivo_content_projects WHERE id=?", (project_id,), True)
+        else:
+            rows, _ = db("SELECT script_json FROM mokivo_content_projects ORDER BY created_at DESC LIMIT 1", fetch=True)
+            if rows:
+                project_id = str(db("SELECT id FROM mokivo_content_projects ORDER BY created_at DESC LIMIT 1", fetch=True)[0][0][0])
+        if not rows:
+            raise HTTPException(404, "Create a Reel script first.")
+        try:
+            project = json.loads(rows[0][0])
+            text_to_speak = str(body.get("text") or project.get("narration") or "").strip()
+        except Exception:
+            text_to_speak = str(body.get("text") or "").strip()
+        if not text_to_speak or len(text_to_speak) > 5000:
+            raise HTTPException(400, "Voiceover text must contain 1–5,000 characters.")
+        try:
+            async with httpx.AsyncClient(timeout=90) as client:
+                response = await client.post(
+                    "https://api.elevenlabs.io/v1/text-to-speech/" + quote(voice_id, safe=""),
+                    params={"output_format":"mp3_44100_128"},
+                    headers={"xi-api-key":api_key,"Content-Type":"application/json"},
+                    json={"text":text_to_speak,"model_id":"eleven_multilingual_v2",
+                          "voice_settings":{"stability":0.48,"similarity_boost":0.78}}
+                )
+            response.raise_for_status()
+            audio64 = base64.b64encode(response.content).decode("ascii")
+            db("UPDATE mokivo_content_projects SET audio_base64=? WHERE id=?", (audio64, project_id))
+            return {"ok":True,"project_id":project_id,"audio_url":"/api/jarvis/content/audio/"+quote(project_id, safe="")}
+        except Exception as exc:
+            raise HTTPException(502, "ElevenLabs could not generate the voiceover: " + type(exc).__name__)
+
+    @router.get("/api/jarvis/content/audio/{project_id}")
+    def get_content_audio(project_id: str, _=Depends(require_admin)):
+        rows, _ = db("SELECT audio_base64 FROM mokivo_content_projects WHERE id=?", (project_id,), True)
+        if not rows or not rows[0][0]:
+            raise HTTPException(404, "No voiceover is saved for that script yet.")
+        try:
+            audio = base64.b64decode(rows[0][0])
+        except Exception:
+            raise HTTPException(500, "Saved voiceover could not be read.")
+        return Response(content=audio, media_type="audio/mpeg",
+                        headers={"Content-Disposition": "inline; filename=jarvis-voiceover.mp3"})
+
+
     pending_agent_actions = {}
 
     @router.post("/api/jarvis/agent")
@@ -232,7 +375,7 @@ Allowed action types only:
 - campaign_update: keyword (string), message (string)
 - campaign_toggle: keyword (string), enabled (boolean)
 - campaign_delete: keyword (string)
-- list_status, list_posts, list_campaigns (no fields)
+- list_status, list_posts, list_campaigns (no fields)\n- generate_script: brief, language, duration_seconds, tone, audience
 Rules:
 - If user is chatting, asking a general question, or intent is unclear, action=null and answer naturally.
 - Ask a brief clarification if a required value is missing. Never invent a DM message, keyword, or target post.
@@ -273,9 +416,28 @@ Rules:
         kind = str(action.get("type"))
         allowed = {"configure_post_dm_rule","set_post_enabled","set_bot_paused","set_public_replies",
                    "set_dm_mode","set_comment_monitoring","set_auto_replies","campaign_add",
-                   "campaign_update","campaign_toggle","campaign_delete","list_status","list_posts","list_campaigns"}
+                   "campaign_update","campaign_toggle","campaign_delete","list_status","list_posts","list_campaigns","generate_script"}
         if kind not in allowed:
             return {"reply": "I can't perform that action yet, but I can help with the parts Mokivo currently supports."}
+        if kind == "generate_script":
+            brief = str(action.get("brief") or user_text).strip()
+            language = str(action.get("language") or "Hindi")
+            duration = action.get("duration_seconds") or 30
+            tone = str(action.get("tone") or "natural, engaging")
+            audience = str(action.get("audience") or "Indian Instagram viewers")
+            created = await create_claude_project(brief, language, duration, tone, audience)
+            p = created["project"]
+            scene_lines = []
+            for i, scene in enumerate(p.get("scenes", [])[:8], 1):
+                scene_lines.append(str(i) + ". " + str(scene.get("seconds","")) + "s — " +
+                                   str(scene.get("visual","")) + "\\nVIDEO PROMPT: " +
+                                   str(scene.get("video_prompt","")))
+            reply_text = ("**" + str(p.get("title") or "Your Reel script") + "**\\n\\nHOOK: " +
+                          str(p.get("hook") or "") + "\\n\\nVOICEOVER:\\n" +
+                          str(p.get("narration") or "") + "\\n\\nSCENES:\\n" +
+                          "\\n\\n".join(scene_lines) + "\\n\\nCAPTION: " +
+                          str(p.get("caption") or "") + "\\nCTA: " + str(p.get("cta") or ""))
+            return {"reply": reply_text, "content_project_id": created["project_id"]}
         if kind == "configure_post_dm_rule":
             post_id = str(action.get("post_id") or "").strip()
             if post_id == "latest":
