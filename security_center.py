@@ -103,7 +103,7 @@ def install_security_center(app, db, require_admin):
                 record("csrf_blocked", "high", ip, "Cross-origin or unverifiable state change blocked on " + path)
                 response = JSONResponse({"detail": "Cross-origin request blocked. Open Mokivo directly and try again."}, status_code=403)
                 response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
-        response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["X-Content-Type-Options"] = "nosniff"
                 response.headers["X-Frame-Options"] = "SAMEORIGIN"
                 response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
                 response.headers["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=(), clipboard-read=(), clipboard-write=(self)"
@@ -170,6 +170,7 @@ def install_security_center(app, db, require_admin):
                 record("server_error", "high", ip, "HTTP " + str(response.status_code) + " on " + path)
             elif response.status_code < 400 and request.method in {"POST", "PUT", "PATCH", "DELETE"} and path != "/webhook":
                 record("state_change", "low", ip, request.method + " " + path)
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
