@@ -8,7 +8,7 @@ from threading import Lock
 from urllib.parse import urlsplit
 
 from fastapi import Depends, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.routing import APIRoute
 
 _BUCKETS = defaultdict(deque)
@@ -63,6 +63,57 @@ loadExample();
 
 
 def install_security_center(app, db, require_admin):
+    # Lightweight, CSS-only visual layer shared by all Mokivo HTML pages.
+    # It deliberately avoids canvas/WebGL and respects Android reduced-motion settings.
+    @app.middleware("http")
+    async def mokivo_cinematic_ui(request, call_next):
+        response = await call_next(request)
+        content_type = response.headers.get("content-type", "")
+        if "text/html" not in content_type.lower():
+            return response
+        try:
+            body = b"".join([chunk async for chunk in response.body_iterator])
+            page = body.decode("utf-8")
+            visual_css = r"""
+<style id="mokivo-cinematic-ui">
+:root{--mokivo-hot:#ff3658;--mokivo-soft:#ff9baf}
+html{scroll-behavior:smooth}
+body{isolation:isolate}
+body:before,body:after{content:"";position:fixed;pointer-events:none;left:0;right:0}
+body:before{inset:0;z-index:0;opacity:.78;background:
+radial-gradient(circle at 77% 18%,#fff3d9 0 1.25%,#ffd18c 1.8% 2.65%,#ff8a70 3.1%,#ed315533 5.4%,transparent 9%),
+radial-gradient(ellipse at 77% 55%,#ff986b20,transparent 34%),
+radial-gradient(ellipse at 15% 0%,#6c183b55,transparent 42%),
+linear-gradient(180deg,#100913 0%,#21101d 43%,#171321 66%,#080b14 100%)}
+body:after{z-index:0;bottom:-4vh;height:42vh;opacity:.62;transform:perspective(680px) rotateX(7deg);transform-origin:bottom;background:
+radial-gradient(ellipse at 77% 0%,#ffd6a766 0%,#ff8c7729 11%,transparent 34%),
+repeating-linear-gradient(176deg,transparent 0 8px,#ffd4c10d 9px 10px,transparent 11px 19px),
+linear-gradient(180deg,#18132300,#070b16cc);background-size:100% 100%,100% 170%,100% 100%;animation:mokivoSea 18s ease-in-out infinite}
+body>*{position:relative;z-index:1}
+main,.shell{animation:mokivoSlideIn .58s cubic-bezier(.2,.75,.25,1) both}
+.panel,.card,section.panel,article{transition:transform .24s ease,border-color .24s ease,box-shadow .24s ease}
+.panel:hover,.card:hover{transform:translateY(-2px);border-color:#9b344d;box-shadow:0 13px 34px #0005,0 0 20px #ff36581a}
+button,.action,.send{background-size:220% 220%;transition:transform .2s ease,filter .2s ease,box-shadow .2s ease,border-color .2s ease;animation:mokivoButtonGlow 7s ease-in-out infinite}
+button:active,.action:active,.send:active{transform:scale(.97)}
+a{transition:color .2s ease,text-shadow .2s ease}
+a:hover{color:#ffd2dc;text-shadow:0 0 13px #ff365855}
+@keyframes mokivoSlideIn{from{opacity:0;transform:translate3d(0,13px,0)}to{opacity:1;transform:translate3d(0,0,0)}}
+@keyframes mokivoSea{0%,100%{background-position:0 0,0 0,0 0}50%{background-position:0 0,0 35px,0 0}}
+@keyframes mokivoButtonGlow{0%,100%{background-position:0% 50%;box-shadow:0 0 0 #ff365800}50%{background-position:100% 50%;box-shadow:0 0 15px #ff36581c}}
+@media(max-width:600px){body:before{opacity:.48}body:after{height:32vh;opacity:.45}.panel:hover,.card:hover{transform:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}body:after,main,.shell,button,.action,.send{animation:none!important;transition:none!important}.panel:hover,.card:hover{transform:none}}
+</style>"""
+            if 'id="mokivo-cinematic-ui"' not in page and "</head>" in page:
+                page = page.replace("</head>", visual_css + "</head>", 1)
+            headers = dict(response.headers)
+            for key in ("content-length", "content-encoding", "transfer-encoding"):
+                headers.pop(key, None)
+            return Response(content=page, status_code=response.status_code,
+                            headers=headers, media_type=response.media_type,
+                            background=response.background)
+        except Exception:
+            return response
+
     pk = "SERIAL" if os.getenv("DATABASE_URL", "").strip() else "INTEGER"
     db("CREATE TABLE IF NOT EXISTS mokivo_security_events (id " + pk + " PRIMARY KEY, event TEXT NOT NULL, severity TEXT NOT NULL, ip_fingerprint TEXT, detail TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
 
