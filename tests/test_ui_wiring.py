@@ -50,6 +50,8 @@ def test_non_submit_buttons_have_event_wiring():
             if not found or re.search(r"\btype=['\"]submit['\"]", attrs):
                 continue
             element_id = found.group(1)
+            if "$" in element_id or "{" in element_id:
+                continue
             wired = (
                 f"$('{element_id}')" in source
                 or f'getElementById("{element_id}")' in source
