@@ -5,6 +5,7 @@ import os
 import time
 from collections import defaultdict, deque
 from threading import Lock
+from urllib.parse import urlsplit
 
 from fastapi import Depends, Request
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -82,6 +83,20 @@ def install_security_center(app, db, require_admin):
         ip = request.client.host if request.client else "unknown"
         key = fingerprint(ip)
         now = time.monotonic()
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"} and path != "/webhook":
+            origin = request.headers.get("origin")
+            fetch_site = request.headers.get("sec-fetch-site", "")
+            host = request.headers.get("host", "").lower()
+            origin_host = urlsplit(origin).netloc.lower() if origin else ""
+            if (origin and origin_host != host) or (not origin and fetch_site != "same-origin"):
+                record("csrf_blocked", "high", ip, "Cross-origin state change blocked on " + path)
+                response = JSONResponse({"detail": "Cross-origin request blocked. Open Mokivo directly and try again."}, status_code=403)
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["X-Frame-Options"] = "SAMEORIGIN"
+                response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                response.headers["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=(), clipboard-read=(), clipboard-write=(self)"
+                response.headers["Content-Security-Policy"] = "base-uri 'self'; object-src 'none'; frame-ancestors 'self'"
+                return response
         public_paths = {"/", "/health", "/privacy", "/manifest.webmanifest",
                         "/service-worker.js", "/app-icon-192.png", "/app-icon-512.png", "/offline"}
         limited = False
@@ -120,6 +135,7 @@ def install_security_center(app, db, require_admin):
         if limited:
             record("request_throttled", "medium", ip, "Rate limit triggered: " + reason + " for " + path)
             response = JSONResponse({"detail": "Too many requests. Wait a few minutes and try again."}, status_code=429)
+            response.headers["Retry-After"] = "60"
         else:
             response = await call_next(request)
             if response.status_code == 401:
@@ -131,6 +147,8 @@ def install_security_center(app, db, require_admin):
                 record("access_denied", "low", ip, "Forbidden request to " + path)
             elif response.status_code >= 500:
                 record("server_error", "high", ip, "HTTP " + str(response.status_code) + " on " + path)
+            elif response.status_code < 400 and request.method in {"POST", "PUT", "PATCH", "DELETE"} and path != "/webhook":
+                record("state_change", "low", ip, request.method + " " + path)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "SAMEORIGIN"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
