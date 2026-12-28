@@ -193,36 +193,67 @@ async def webhook(request: Request, tasks: BackgroundTasks):
     if not APP_SECRET or not hmac.compare_digest(good.encode(), sent.encode()):
         raise HTTPException(403, "Bad signature")
     payload = await request.json()
-    for entry in payload.get("entry", []):
-        for change in entry.get("changes", []):
-            if change.get("field") == "comments":
-                tasks.add_task(handle, entry.get("id"), change.get("value", {}))
+    entries = payload.get("entry", []) if isinstance(payload, dict) else []
+    print(f"[comment-debug] webhook_received object={payload.get('object') if isinstance(payload, dict) else 'invalid'} entries={len(entries)}", flush=True)
+    for entry in entries:
+        changes = entry.get("changes", []) if isinstance(entry, dict) else []
+        print(f"[comment-debug] entry_received changes={len(changes)}", flush=True)
+        for change in changes:
+            field = change.get("field") if isinstance(change, dict) else None
+            value = change.get("value", {}) if isinstance(change, dict) else {}
+            if field == "comments":
+                print(
+                    f"[comment-debug] comment_event id_present={bool(value.get('id'))} "
+                    f"text_present={bool(value.get('text'))} from_present={bool(value.get('from'))} "
+                    f"media_present={bool(value.get('media'))}",
+                    flush=True,
+                )
+                tasks.add_task(handle, entry.get("id"), value)
+            else:
+                print(f"[comment-debug] ignored_change field={field}", flush=True)
     return {"ok": True}
 
 
 def handle(account_id, comment):
     comment_id = comment.get("id")
     comment_text = comment.get("text", "")
-    user = comment.get("from", {})
-    if not comment_id or user.get("id") == account_id or setting("paused") == "1":
+    user = comment.get("from", {}) or {}
+    if not comment_id:
+        print("[comment-debug] skipped reason=missing_comment_id", flush=True)
         return
+    if str(user.get("id", "")) == str(account_id):
+        print("[comment-debug] skipped reason=own_account_comment", flush=True)
+        return
+    if setting("paused") == "1":
+        print("[comment-debug] skipped reason=bot_paused", flush=True)
+        return
+    print(
+        f"[comment-debug] processing_comment text_present={bool(comment_text)} "
+        f"author_id_present={bool(user.get('id'))}",
+        flush=True,
+    )
     media = comment.get("media", {}) or {}
     media_id = str(media.get("id", "")).strip()
     if media_id:
         post_rows, _ = db("SELECT enabled FROM post_controls WHERE post_id=?", (media_id,), True)
         if post_rows and int(post_rows[0][0]) == 0:
+            print("[comment-debug] skipped reason=post_automation_disabled", flush=True)
             return
     _, inserted = db(
         "INSERT INTO logs(comment_id,username,text,status,dm_status,public_status) VALUES(?,?,?,?,?,?) ON CONFLICT(comment_id) DO NOTHING",
         (comment_id, user.get("username", "?"), comment_text, "processing", "pending", "off"),
     )
     if inserted == 0:
+        print("[comment-debug] skipped reason=duplicate_comment", flush=True)
         return
     # Review comments before any DM or public reply.
     try:
-        if app.state.mokivo_comment_gate(account_id, comment):
+        gate_held = app.state.mokivo_comment_gate(account_id, comment)
+        print(f"[comment-debug] ai_gate_result held={bool(gate_held)}", flush=True)
+        if gate_held:
             return
-    except Exception:
+    except Exception as exc:
+        print(f"[comment-debug] ai_gate_error type={type(exc).__name__}", flush=True)
         db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
            ("held: comment review error", "held: review error", "held: review error", comment_id))
         return
