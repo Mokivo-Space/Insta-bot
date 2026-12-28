@@ -34,6 +34,12 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <section class="panel"><h3>Jarvis assistant</h3><div class="chat" id="chat" aria-live="polite"><div class="bubble jarvis"><small>JARVIS</small>I'm here. Talk normally — ask questions, think out loud, brainstorm, or tell me what you want done. You don't need exact commands.</div></div>
 <form class="composer" id="commandForm"><button class="iconbtn" id="mic" type="button" title="Voice input. Microphone permission is requested by your browser." aria-label="Start voice input">🎙</button><input id="command" autocomplete="off" placeholder="Tell Jarvis what you need…" maxlength="700"><button class="send" id="send" type="submit">Send</button></form>
 <div class="quick"><button data-command="Make me a Reel script using what has performed best">Make a script</button><button data-command="Analyse my latest Reel performance and learn">Analyse my Reels</button><button data-command="Show my automation status">System status</button><button data-command="Enable comment monitoring">Comment monitoring</button></div>
+<section class="reference-panel" style="margin-top:13px;padding:12px;border:1px solid #405046;border-radius:15px;background:#151d19">
+<strong style="display:block;font-size:12px;margin-bottom:5px">Video references (optional, recommended)</strong>
+<p class="muted" style="margin:0 0 9px">Show Jarvis the look you want before creating a script: style, layout, colours, typography, character, mood or motion. Up to 4 images, 5 MB each.</p>
+<div class="actionrow"><label class="action" for="referenceFiles">＋ Add reference images</label><input id="referenceFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none"><button class="action" id="clearReferences" type="button">Clear references</button></div>
+<div id="referencePreview" class="actionrow" style="margin-top:9px"></div>
+</section>
 <div class="quick" id="contentTools" style="display:none;flex-wrap:wrap">
 <button class="action" id="renderBtn" title="Create an animated vertical graphic Reel from the Claude scene plan.">Render animated Reel</button>
 <button class="action" id="voiceoverBtn" title="Generate a natural voiceover from the latest script using ElevenLabs.">Make ElevenLabs voiceover</button>
@@ -64,7 +70,7 @@ try{
  if(plan.content_project_id){generatedProjectId=plan.content_project_id;lastContentProjectId=generatedProjectId;$('contentTools').style.display='flex';}
  if(plan.confirmation_required){
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
-     const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
+     const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket,reference_images:selectedReferenceImages});
      answer=done.reply||'The requested change was applied.';
      if(done.content_project_id){lastContentProjectId=done.content_project_id;$('contentTools').style.display='flex';loadElevenVoices();}
      addEvent(answer);
@@ -79,7 +85,30 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
-let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null;
+let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null,selectedReferenceImages=[];
+function renderReferencePreviews(){
+ const root=$('referencePreview');root.innerHTML='';
+ selectedReferenceImages.forEach((ref,index)=>{
+  const wrap=document.createElement('div');wrap.style.cssText='position:relative;width:76px;height:76px;border:1px solid #405046;border-radius:10px;overflow:hidden;background:#202a26';
+  const img=document.createElement('img');img.src=ref.data;img.alt=ref.name;img.style.cssText='width:100%;height:100%;object-fit:cover';
+  const remove=document.createElement('button');remove.type='button';remove.textContent='×';remove.title='Remove reference';remove.style.cssText='position:absolute;right:3px;top:3px;border:0;border-radius:50%;background:#111d;color:white;width:22px;height:22px';
+  remove.addEventListener('click',()=>{selectedReferenceImages.splice(index,1);renderReferencePreviews()});wrap.append(img,remove);root.append(wrap);
+ });
+ if(!selectedReferenceImages.length){const note=document.createElement('span');note.className='muted';note.textContent='No reference images selected.';root.append(note);}
+}
+$('referenceFiles').addEventListener('change',async e=>{
+ const files=[...e.target.files||[]];e.target.value='';
+ for(const file of files){
+  if(selectedReferenceImages.length>=4){addEvent('You can attach up to 4 reference images.','error');break;}
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type)){addEvent('Use PNG, JPG or WebP reference images.','error');continue;}
+  if(file.size>5*1024*1024){addEvent(file.name+' is over the 5 MB limit.','error');continue;}
+  try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('Could not read '+file.name));reader.readAsDataURL(file)});selectedReferenceImages.push({name:file.name,mime:file.type,data});}
+  catch(err){addEvent(err.message,'error');}
+ }
+ renderReferencePreviews();
+});
+$('clearReferences').addEventListener('click',()=>{selectedReferenceImages=[];renderReferencePreviews()});
+renderReferencePreviews();
 async function loadElevenVoices(){
  const select=$('voiceChoice');select.innerHTML='<option value="">Loading voices…</option>';
  try{const data=await api('/api/jarvis/content/voices');select.innerHTML='<option value="">Choose voice</option>';for(const v of data.voices||[]){const opt=document.createElement('option');opt.value=v.voice_id;opt.textContent=v.name+(v.category?' · '+v.category:'');select.append(opt);}voiceListLoaded=true;if(!data.voices?.length)select.innerHTML='<option value="">No voices available</option>';}
@@ -256,9 +285,13 @@ def install_jarvis_hub(app, db, require_admin):
 
 
     # Content projects stay in the existing app database; no separate dashboard is created.
-    db("CREATE TABLE IF NOT EXISTS mokivo_content_projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, script_json TEXT NOT NULL, audio_base64 TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    db("CREATE TABLE IF NOT EXISTS mokivo_content_projects (id TEXT PRIMARY KEY, title TEXT NOT NULL, script_json TEXT NOT NULL, audio_base64 TEXT, created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, references_json TEXT)")
+    try:
+        db("ALTER TABLE mokivo_content_projects ADD COLUMN references_json TEXT")
+    except Exception:
+        pass
 
-    async def create_claude_project(brief, language="Hindi", duration=30, tone="natural, engaging", audience="Indian Instagram viewers"):
+    async def create_claude_project(brief, language="Hindi", duration=30, tone="natural, engaging", audience="Indian Instagram viewers", reference_images=None):
         api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
         if not api_key:
             raise HTTPException(503, "Claude scriptwriting is not configured. The test service needs OPENROUTER_API_KEY.")
@@ -277,13 +310,30 @@ visual_design must be an object with: style, palette (3-5 hex colors), font_mood
 scenes must be an array of objects with: seconds, visual, camera, video_prompt, dialogue_or_vo, headline, subtext, layout, motion, accent_color.
 Make each video_prompt independently usable in a text-to-video or image-to-video generator. Design scenes as premium animated graphic-design motion videos: strong typography, kinetic text, layered shapes, gradients, depth, purposeful transitions, clean hierarchy and mobile-safe spacing. Provide short readable headlines and subtext for each scene.
 Keep narration speakable, concise, natural and culturally grounded. Match the requested language.
-Avoid fake claims, engagement bait that misleads, and copyrighted character imitation."""
+When reference images are provided, inspect them carefully. Extract only the requested visual guidance (style, composition, palette, typography, character consistency, layout, pacing or mood) and incorporate it throughout the scene plan. Do not ignore references. Do not claim an exact reproduction. If the user specifies what to take from each reference, prioritize that. Do not infer real identities from images. Avoid fake claims, engagement bait that misleads, and copyrighted character imitation."""
         user = {
             "brief": brief, "language": language, "duration_seconds": duration,
             "tone": tone, "audience": audience,
             "format": "vertical 9:16 Instagram Reel",
             "requirements": "Strong first 2-second hook, clear progression, visual scene prompts, natural CTA."
         }
+        reference_images = reference_images if isinstance(reference_images, list) else []
+        if len(reference_images) > 4:
+            raise HTTPException(400, "Attach no more than 4 reference images.")
+        image_parts = []
+        saved_references = []
+        for ref in reference_images:
+            if not isinstance(ref, dict):
+                continue
+            data_url = str(ref.get("data") or "")
+            name = str(ref.get("name") or "reference")[:120]
+            mime = str(ref.get("mime") or "")
+            if mime not in ("image/png", "image/jpeg", "image/webp") or not data_url.startswith("data:" + mime + ";base64,"):
+                raise HTTPException(400, "A reference image has an unsupported format.")
+            if len(data_url) > 7_000_000:
+                raise HTTPException(413, "A reference image is too large. Keep each image under 5 MB.")
+            image_parts.append({"type":"image_url","image_url":{"url":data_url}})
+            saved_references.append({"name":name,"mime":mime,"data":data_url})
         try:
             async with httpx.AsyncClient(timeout=55) as client:
                 response = await client.post(
@@ -292,7 +342,7 @@ Avoid fake claims, engagement bait that misleads, and copyrighted character imit
                              "X-Title": "Mokivo Jarvis"},
                     json={"model": "anthropic/claude-sonnet-5.6",
                           "messages": [{"role":"system","content":system},
-                                       {"role":"user","content":json.dumps(user, ensure_ascii=False)}],
+                                       {"role":"user","content":[{"type":"text","text":json.dumps(user, ensure_ascii=False)}] + image_parts}],
                           "temperature":0.75, "max_tokens":2400}
                 )
             response.raise_for_status()
@@ -310,9 +360,9 @@ Avoid fake claims, engagement bait that misleads, and copyrighted character imit
         except Exception as exc:
             raise HTTPException(502, "Claude could not create the script: " + type(exc).__name__)
         project_id = secrets.token_urlsafe(12)
-        db("INSERT INTO mokivo_content_projects(id,title,script_json) VALUES(?,?,?)",
+        db("INSERT INTO mokivo_content_projects(id,title,script_json,references_json) VALUES(?,?,?,?)",
            (project_id, str(project.get("title") or "Untitled Reel")[:160],
-            json.dumps(project, ensure_ascii=False)))
+            json.dumps(project, ensure_ascii=False), json.dumps(saved_references, ensure_ascii=False)))
         return {"project_id": project_id, "project": project}
 
     @router.get("/api/jarvis/content/latest")
@@ -493,7 +543,7 @@ Rules:
                 "reply":reply}
             return {"reply":reply or "I can create the script and scene prompts with Claude.",
                     "confirmation_required":True,"ticket":ticket,
-                    "confirmation_text":"Generate this Reel script with Claude through OpenRouter? This may use your OpenRouter credits. Video prompts will be prepared for Google Flow; this will not render video or publish anything."}
+                    "confirmation_text":"Generate this Reel script with Claude through OpenRouter? This may use your OpenRouter credits. Attached reference images will guide the visual direction. This creates a script and animation plan; it does not publish anything."}
         if kind == "configure_post_dm_rule":
             post_id = str(action.get("post_id") or "").strip()
             if post_id == "latest":
@@ -561,7 +611,7 @@ Rules:
         if kind == "generate_script":
             created = await create_claude_project(a.get("brief"), a.get("language","Hindi"),
                 a.get("duration_seconds",30), a.get("tone","natural, engaging"),
-                a.get("audience","Indian Instagram viewers"))
+                a.get("audience","Indian Instagram viewers"), body.get("reference_images", []))
             p = created["project"]
             scene_lines = []
             for i, scene in enumerate(p.get("scenes", [])[:8], 1):
