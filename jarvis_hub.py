@@ -34,7 +34,14 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <section class="panel"><h3>Jarvis assistant</h3><div class="chat" id="chat" aria-live="polite"><div class="bubble jarvis"><small>JARVIS</small>I'm here. Talk normally — ask questions, think out loud, brainstorm, or tell me what you want done. You don't need exact commands.</div></div>
 <form class="composer" id="commandForm"><button class="iconbtn" id="mic" type="button" title="Voice input. Microphone permission is requested by your browser." aria-label="Start voice input">🎙</button><input id="command" autocomplete="off" placeholder="Tell Jarvis what you need…" maxlength="700"><button class="send" id="send" type="submit">Send</button></form>
 <div class="quick"><button data-command="Make me a Reel script using what has performed best">Make a script</button><button data-command="Analyse my latest Reel performance and learn">Analyse my Reels</button><button data-command="Show my automation status">System status</button><button data-command="Enable comment monitoring">Comment monitoring</button></div>
-<div class="quick" id="contentTools" style="display:none"><button class="action" id="voiceoverBtn" title="Generate a voiceover from the latest Claude script using ElevenLabs.">Make ElevenLabs voiceover</button><audio id="voicePreview" controls style="display:none;max-width:100%"></audio></div>
+<div class="quick" id="contentTools" style="display:none;flex-wrap:wrap">
+<button class="action" id="renderBtn" title="Create an animated vertical graphic Reel from the Claude scene plan.">Render animated Reel</button>
+<button class="action" id="voiceoverBtn" title="Generate a natural voiceover from the latest script using ElevenLabs.">Make ElevenLabs voiceover</button>
+<select id="voiceChoice" aria-label="ElevenLabs voice" style="max-width:180px;background:#202a26;color:#edf2ee;border:1px solid #303d37;border-radius:10px;padding:9px"><option value="">Choose voice</option></select>
+<video id="videoPreview" controls playsinline style="display:none;width:min(100%,300px);border-radius:14px;background:#080b09"></video>
+<audio id="voicePreview" controls style="display:none;max-width:100%"></audio>
+<a id="videoDownload" class="action" style="display:none" download="mokivo-animated-reel.webm">Download Reel</a>
+</div>
 <div class="permission">Sensitive actions — such as enabling automatic public replies, sending messages or pausing automation — require a separate confirmation. Microphone access is controlled by Android/browser permissions.</div></section>
 <aside class="side-stack">
 <section class="panel"><h3>Learning engine</h3><div class="metric"><span>Reels in memory</span><strong id="reelCount">—</strong></div><div class="metric"><span>Tracked competitor profiles</span><strong id="competitorCount">—</strong></div><div class="metric"><span>Background learning</span><strong id="learningState">Checking…</strong></div><div class="metric"><span>Last learning run</span><strong id="lastRun">—</strong></div><p class="muted">Uses available account insights and public signals from profiles you track. Caption hooks can be analysed; spoken hooks need transcript access.</p><div class="actionrow"><button class="action" id="learnNow" title="Sync your Reels and tracked public competitor signals now.">Learn now</button><button class="action" id="refresh" title="Refresh system status without changing settings.">Refresh status</button></div></section>
@@ -72,8 +79,54 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
-let lastContentProjectId=null;
-$('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
+let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null;
+async function loadElevenVoices(){
+ const select=$('voiceChoice');select.innerHTML='<option value="">Loading voices…</option>';
+ try{const data=await api('/api/jarvis/content/voices');select.innerHTML='<option value="">Choose voice</option>';for(const v of data.voices||[]){const opt=document.createElement('option');opt.value=v.voice_id;opt.textContent=v.name+(v.category?' · '+v.category:'');select.append(opt);}voiceListLoaded=true;if(!data.voices?.length)select.innerHTML='<option value="">No voices available</option>';}
+ catch(e){select.innerHTML='<option value="">ElevenLabs unavailable</option>';addEvent(e.message,'error');}
+}
+async function getContentProject(){if(!lastContentProjectId)throw new Error('Create a script with Jarvis first.');const data=await api('/api/jarvis/content/latest');if(!data.project)throw new Error('No saved script was found.');return data.project;}
+async function renderAnimatedReel(){
+ const btn=$('renderBtn');btn.disabled=true;btn.textContent='Rendering animation…';
+ try{
+  const project=await getContentProject(),scenes=Array.isArray(project.scenes)?project.scenes:[];
+  if(!scenes.length)throw new Error('This script has no scene plan to animate.');
+  const canvas=document.createElement('canvas');canvas.width=720;canvas.height=1280;const ctx=canvas.getContext('2d');
+  const palette=project.visual_design?.palette||['#101827','#1b3550','#f3f0e8','#7de2d1'];const duration=Math.max(8,Math.min(45,scenes.reduce((n,x)=>n+Math.max(2,Number(x.seconds)||4),0)));
+  const fps=30,stream=canvas.captureStream(fps),tracks=[...stream.getVideoTracks()];let audioCtx=null,audioSource=null;
+  try{const audioRes=await fetch('/api/jarvis/content/audio/'+encodeURIComponent(lastContentProjectId));if(audioRes.ok){const bytes=await audioRes.arrayBuffer();audioCtx=new AudioContext();await audioCtx.resume();const decoded=await audioCtx.decodeAudioData(bytes);const dest=audioCtx.createMediaStreamDestination();audioSource=audioCtx.createBufferSource();audioSource.buffer=decoded;audioSource.connect(dest);audioSource.connect(audioCtx.destination);tracks.push(...dest.stream.getAudioTracks());}}
+  catch(e){addEvent('No saved voiceover found; rendering visuals without audio.');}
+  const combined=new MediaStream(tracks);const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')?'video/webm;codecs=vp9,opus':(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')?'video/webm;codecs=vp8,opus':'video/webm');
+  const recorder=new MediaRecorder(combined,{mimeType:mime,videoBitsPerSecond:4500000});const chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  const done=new Promise((resolve,reject)=>{recorder.onstop=()=>resolve(new Blob(chunks,{type:mime}));recorder.onerror=()=>reject(new Error('Browser video recording failed.'));});
+  const starts=[];let total=0;for(const scene of scenes){const len=Math.max(2,Number(scene.seconds)||4);starts.push({scene,start:total,end:total+len});total+=len;}
+  function wrap(text,maxWidth,font){ctx.font=font;const words=String(text||'').split(/\s+/);const lines=[];let line='';for(const word of words){const test=line?line+' '+word:word;if(ctx.measureText(test).width>maxWidth&&line){lines.push(line);line=word;}else line=test;}if(line)lines.push(line);return lines;}
+  function draw(t){
+   const idx=starts.findIndex(x=>t>=x.start&&t<x.end),item=starts[Math.max(0,idx)]||starts[starts.length-1],scene=item.scene,local=(t-item.start)/Math.max(1,item.end-item.start);
+   const bg=ctx.createLinearGradient(0,0,720,1280);bg.addColorStop(0,palette[0]||'#101827');bg.addColorStop(1,palette[1]||'#1b3550');ctx.fillStyle=bg;ctx.fillRect(0,0,720,1280);
+   const pulse=Math.sin(t*1.7)*22;ctx.globalAlpha=.18;ctx.fillStyle=scene.accent_color||palette[3]||'#7de2d1';ctx.beginPath();ctx.arc(590+Math.sin(t*.6)*35,230+pulse,180+Math.sin(t)*15,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(100+Math.cos(t*.4)*35,1060,250,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+   ctx.strokeStyle=(scene.accent_color||palette[3]||'#7de2d1')+'99';ctx.lineWidth=3;ctx.beginPath();ctx.roundRect(48,58,624,1164,30);ctx.stroke();
+   ctx.fillStyle=scene.accent_color||palette[3]||'#7de2d1';ctx.fillRect(54,88,8,90);
+   ctx.fillStyle='#ffffff';ctx.font='600 20px system-ui';ctx.fillText((project.title||'MOKIVO').toUpperCase().slice(0,42),82,120);
+   const headline=scene.headline||scene.visual||project.hook||project.title||'';
+   const lines=wrap(headline,550,'800 64px system-ui');ctx.font='800 64px system-ui';ctx.fillStyle='#ffffff';
+   let y=440-Math.min(30,Math.max(0,1-local)*35);for(const line of lines.slice(0,4)){ctx.fillText(line,76,y);y+=82;}
+   const sub=scene.subtext||scene.dialogue_or_vo||scene.camera||'';ctx.font='400 29px system-ui';ctx.fillStyle='#d7e4e6';const subs=wrap(sub,550,'400 29px system-ui');y+=40;for(const line of subs.slice(0,4)){ctx.fillText(line,78,y);y+=43;}
+   ctx.globalAlpha=.8;ctx.fillStyle=scene.accent_color||palette[3]||'#7de2d1';ctx.fillRect(78,1040,Math.max(20,560*local),6);ctx.globalAlpha=1;
+   ctx.font='600 20px system-ui';ctx.fillStyle='#dbe5e7';ctx.fillText('FOLLOW FOR MORE',78,1120);
+   ctx.font='500 17px system-ui';ctx.fillStyle='#9fb4b7';ctx.fillText('MOKIVO  •  '+String(Math.floor(t)).padStart(2,'0')+'s',78,1170);
+  }
+  recorder.start(250);const start=performance.now();
+  await new Promise(resolve=>{function frame(now){const t=Math.min(duration,(now-start)/1000);draw(t);if(t<duration)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});
+  if(audioSource)audioSource.start(0);await new Promise(r=>setTimeout(r,Math.min(duration,45)*1000));recorder.stop();const blob=await done;stream.getTracks().forEach(t=>t.stop());if(audioCtx)await audioCtx.close().catch(()=>{});
+  if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);lastVideoUrl=URL.createObjectURL(blob);const video=$('videoPreview');video.src=lastVideoUrl;video.style.display='block';const dl=$('videoDownload');dl.href=lastVideoUrl;dl.style.display='inline-flex';addEvent('Animated vertical Reel rendered. Preview it, then download the WebM video.');
+ }catch(e){addEvent('Video render failed: '+e.message,'error');}
+ finally{btn.disabled=false;btn.textContent='Render animated Reel';}
+}
+$('renderBtn').addEventListener('click',renderAnimatedReel);
+$('voiceChoice').addEventListener('focus',()=>{if(!voiceListLoaded)loadElevenVoices()});
+$('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const voiceId=$('voiceChoice').value;if(!voiceId){await loadElevenVoices();addEvent('Choose an ElevenLabs voice, then tap voiceover again.');return;}const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId,voice_id:voiceId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
+('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
 let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false;
 function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
 function playGeminiAudio(b64){const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
@@ -219,10 +272,11 @@ def install_jarvis_hub(app, db, require_admin):
         duration = max(10, min(90, duration))
         system = """You are Claude, Mokivo's short-form video scriptwriter and director.
 Create original Instagram Reel concepts for a mobile-first Indian audience.
-Return ONLY valid JSON with keys: title, hook, narration, scenes, on_screen_text, caption, hashtags, cta.
-scenes must be an array of objects with: seconds, visual, camera, video_prompt, dialogue_or_vo.
-Make each video_prompt independently usable in a text-to-video or image-to-video generator.
-Keep the narration speakable, concise, natural and culturally grounded. Match the requested language.
+Return ONLY valid JSON with keys: title, hook, narration, scenes, on_screen_text, caption, hashtags, cta, visual_design.
+visual_design must be an object with: style, palette (3-5 hex colors), font_mood, background, transitions.
+scenes must be an array of objects with: seconds, visual, camera, video_prompt, dialogue_or_vo, headline, subtext, layout, motion, accent_color.
+Make each video_prompt independently usable in a text-to-video or image-to-video generator. Design scenes as premium animated graphic-design motion videos: strong typography, kinetic text, layered shapes, gradients, depth, purposeful transitions, clean hierarchy and mobile-safe spacing. Provide short readable headlines and subtext for each scene.
+Keep narration speakable, concise, natural and culturally grounded. Match the requested language.
 Avoid fake claims, engagement bait that misleads, and copyrighted character imitation."""
         user = {
             "brief": brief, "language": language, "duration_seconds": duration,
@@ -295,7 +349,7 @@ Avoid fake claims, engagement bait that misleads, and copyrighted character imit
             raise HTTPException(503, "ElevenLabs is not connected yet. Add ELEVENLABS_API_KEY to the test service environment.")
         body = await request.json()
         project_id = str(body.get("project_id") or "").strip()
-        voice_id = str(body.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", "JBFqnCBsd6RMkjVDRZzb")).strip()
+        voice_id = str(body.get("voice_id") or os.getenv("ELEVENLABS_VOICE_ID", "")).strip()
         if not voice_id:
             raise HTTPException(400, "Choose an ElevenLabs voice first.")
         if project_id:
