@@ -72,6 +72,7 @@ def init_db():
     db("CREATE TABLE IF NOT EXISTS campaigns (id " + ("SERIAL" if DATABASE_URL else "INTEGER") + " PRIMARY KEY, keyword TEXT UNIQUE NOT NULL, message TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1)")
     db("CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
     db("CREATE TABLE IF NOT EXISTS post_controls (post_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, caption TEXT, media_type TEXT, thumbnail_url TEXT, media_url TEXT, permalink TEXT, published_at TEXT, enabled INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    db("CREATE TABLE IF NOT EXISTS post_dm_rules (post_id TEXT PRIMARY KEY, trigger_mode TEXT NOT NULL DEFAULT 'keyword', keyword TEXT NOT NULL DEFAULT '', message TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
     for keyword, message in DEFAULT_CAMPAIGNS:
         db("INSERT INTO campaigns(keyword,message,active) VALUES(?,?,1) ON CONFLICT(keyword) DO NOTHING", (keyword, message))
     defaults = {"paused": "0", "public_replies": "0", "dm_mode": "both", "default_dm": DEFAULT_MESSAGE,
@@ -264,9 +265,25 @@ def handle(account_id, comment):
     matched = next(((keyword, message) for keyword, message in rows
                     if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", comment_text, re.I)), None)
 
-    # Only explicit keyword campaigns can trigger a DM.
-    message = matched[1] if matched else ""
-    dm_status = "skipped: no keyword match" if not message else "sending"
+    # A post-specific rule takes priority over account-wide keyword campaigns.
+    post_rule_rows, _ = db(
+        "SELECT trigger_mode,keyword,message,enabled FROM post_dm_rules WHERE post_id=?",
+        (media_id,), True,
+    ) if media_id else ([], 0)
+    post_rule = post_rule_rows[0] if post_rule_rows else None
+    message = ""
+    if post_rule and int(post_rule[3]) == 1:
+        trigger_mode, rule_keyword, rule_message = post_rule[0], post_rule[1], post_rule[2]
+        if trigger_mode == "all":
+            message = rule_message
+        elif trigger_mode == "keyword" and rule_keyword and re.search(
+            rf"(?<!\w){re.escape(rule_keyword)}(?!\w)", comment_text, re.I
+        ):
+            message = rule_message
+        dm_status = "skipped: post rule keyword not matched" if not message else "sending"
+    else:
+        message = matched[1] if matched else ""
+        dm_status = "skipped: no keyword match" if not message else "sending"
 
     if message:
         try:
@@ -743,6 +760,55 @@ async def bulk_posts(request: Request, _: bool = Depends(require_admin)):
         raise HTTPException(400, "enabled must be true or false")
     db("UPDATE post_controls SET enabled=?,updated_at=CURRENT_TIMESTAMP", (1 if enabled else 0,))
     return {"ok": True, "enabled": enabled}
+
+
+@app.get("/api/jarvis/post-dm-rule")
+def get_post_dm_rule(post_id: str, _: bool = Depends(require_admin)):
+    post_id = str(post_id or "").strip()
+    if not post_id or len(post_id) > 100:
+        raise HTTPException(400, "A valid post_id is required.")
+    rows, _ = db(
+        "SELECT trigger_mode,keyword,message,enabled,updated_at FROM post_dm_rules WHERE post_id=?",
+        (post_id,), True,
+    )
+    if not rows:
+        return {"post_id": post_id, "configured": False, "enabled": False}
+    r = rows[0]
+    return {"post_id": post_id, "configured": True, "trigger_mode": r[0], "keyword": r[1],
+            "message": r[2], "enabled": bool(r[3]), "updated_at": str(r[4] or "")}
+
+
+@app.post("/api/jarvis/post-dm-rule")
+async def save_post_dm_rule(request: Request, _: bool = Depends(require_admin)):
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(400, "Send valid JSON.")
+    post_id = str(body.get("post_id") or "").strip()
+    enabled = body.get("enabled", True)
+    trigger_mode = str(body.get("trigger_mode") or "keyword").lower()
+    keyword = str(body.get("keyword") or "").strip()
+    message = str(body.get("message") or "").strip()
+    if not post_id or len(post_id) > 100:
+        raise HTTPException(400, "A valid post_id is required.")
+    if not isinstance(enabled, bool):
+        raise HTTPException(400, "enabled must be true or false.")
+    if trigger_mode not in ("all", "keyword"):
+        raise HTTPException(400, "trigger_mode must be all or keyword.")
+    if enabled and not message:
+        raise HTTPException(400, "A DM message is required before enabling this rule.")
+    if trigger_mode == "keyword" and enabled and not keyword:
+        raise HTTPException(400, "A keyword is required for keyword-triggered DMs.")
+    if len(keyword) > 80 or len(message) > 1000:
+        raise HTTPException(400, "Keyword or message is too long.")
+    db(
+        "INSERT INTO post_dm_rules(post_id,trigger_mode,keyword,message,enabled) VALUES(?,?,?,?,?) "
+        "ON CONFLICT(post_id) DO UPDATE SET trigger_mode=excluded.trigger_mode,keyword=excluded.keyword,"
+        "message=excluded.message,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",
+        (post_id, trigger_mode, keyword, message, 1 if enabled else 0),
+    )
+    return {"ok": True, "post_id": post_id, "enabled": enabled, "trigger_mode": trigger_mode,
+            "keyword": keyword, "message": message}
 
 
 @app.get("/connect")
