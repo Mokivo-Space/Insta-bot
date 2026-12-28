@@ -229,8 +229,8 @@ def handle(account_id, comment):
     rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
     matched = next(((keyword, message) for keyword, message in rows
                     if re.search(rf"(?<!\\w){re.escape(keyword)}(?!\\w)", comment_text, re.I)), None)
-    mode = setting("dm_mode", "both")
-    message = matched[1] if matched else (setting("default_dm", DEFAULT_MESSAGE) if mode == "both" else "")
+        # Only explicit keyword campaigns can trigger a DM.
+    message = matched[1] if matched else ""
     dm_status = "skipped: no keyword match" if not message else "sending"
     if message:
         try:
