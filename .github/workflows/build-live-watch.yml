@@ -9,6 +9,9 @@ on:
       - '.github/workflows/build-live-watch.yml'
 permissions:
   contents: read
+concurrency:
+  group: mokivo-live-watch-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
