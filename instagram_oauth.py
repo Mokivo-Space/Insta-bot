@@ -181,8 +181,11 @@ def install_instagram_oauth(app, db, require_admin):
                             set_active_account(active_id)
                 except Exception as exc:
                     print(f"[instagram-oauth] legacy_account_migration_failed exception={type(exc).__name__}", flush=True)
-        if not token or not expiry_rows or not expiry_rows[0][0]:
-            print("[instagram-oauth] token_refresh_skipped reason=missing_token_or_expiry", flush=True)
+        if not token:
+            print("[instagram-oauth] token_refresh_skipped reason=missing_token", flush=True)
+            return
+        if not expiry_rows or not expiry_rows[0][0]:
+            print("[instagram-oauth] token_refresh_skipped reason=missing_expiry", flush=True)
             return
         try:
             expires_at = int(float(expiry_rows[0][0]))
