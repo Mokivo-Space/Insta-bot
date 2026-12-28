@@ -191,7 +191,8 @@ def install_comment_agent(app, db, require_admin):
         rows, _ = db("SELECT comment_id,suggested_reply,status,account_id FROM mokivo_comment_approvals WHERE id=?", (approval_id,), True)
         if not rows:
             raise HTTPException(404, "Approval item not found.")
-        comment_id, saved_reply, status, account_id = rows[0]\n        reply = str(body.get('reply') or saved_reply or '').strip()[:1000]
+        comment_id, saved_reply, status, account_id = rows[0]
+        reply = str(body.get('reply') or saved_reply or '').strip()[:1000]
         if status != "pending":
             return {"status":"already_resolved","message":"This comment was already handled."}
         if decision == "reject":
