@@ -1,0 +1,127 @@
+import html
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse
+
+
+PAGE = r"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#151b1a"><title>Mokivo · Jarvis</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+:root{color-scheme:dark;--bg:#111715;--panel:#19211e;--panel2:#202a26;--line:#303d37;--ink:#edf2ee;--muted:#a0afa5;--mint:#9cc7ad;--mint2:#c5dfcc;--warn:#e6c38a;--red:#df9993}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 50% -15%,#31473b66,transparent 55%),var(--bg);color:var(--ink);font:15px/1.55 Inter,system-ui,sans-serif}
+button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;cursor:wait}
+.shell{max-width:1040px;margin:auto;padding:20px 16px 36px}.top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.mark{width:42px;height:42px;border-radius:14px;background:#293a31;border:1px solid #50695a;display:grid;place-items:center;color:var(--mint2);font-weight:900;font-size:20px}.brand h1{font-size:17px;margin:0;letter-spacing:.2px}.brand p{margin:1px 0 0;color:var(--muted);font-size:12px}.status{border:1px solid var(--line);border-radius:30px;padding:7px 11px;color:var(--mint2);font-size:12px;display:flex;align-items:center;gap:7px}.dot{width:7px;height:7px;background:var(--mint);border-radius:50%;box-shadow:0 0 0 4px #9cc7ad18}.hero{padding:24px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(140deg,#202d27,#19211e 70%);box-shadow:0 18px 50px #0003;position:relative;overflow:hidden;animation:rise .45s ease both}.hero:after{content:"";position:absolute;width:220px;height:220px;border:1px solid #b4d1bd22;border-radius:50%;right:-80px;top:-120px;box-shadow:0 0 0 25px #b4d1bd09,0 0 0 55px #b4d1bd06}.eyebrow{font-size:10px;letter-spacing:2px;color:var(--mint);font-weight:800}.hero h2{font-size:clamp(24px,5vw,36px);line-height:1.12;letter-spacing:-1px;margin:9px 0}.hero p{color:var(--muted);margin:0;max-width:590px}.grid{display:grid;grid-template-columns:1.25fr .75fr;gap:14px;margin-top:14px}.panel{background:#19211e;border:1px solid var(--line);border-radius:20px;padding:17px;min-width:0;animation:rise .45s ease both}.panel h3{font-size:14px;margin:0 0 12px}.chat{min-height:290px;max-height:480px;overflow:auto;display:flex;flex-direction:column;gap:10px;padding:4px 1px 12px}.bubble{max-width:92%;padding:12px 14px;border-radius:16px;white-space:pre-wrap;overflow-wrap:anywhere;animation:rise .22s ease both}.bubble.jarvis{background:#25332c;border:1px solid #3b5144;align-self:flex-start}.bubble.user{background:#344b3d;color:#f3f7f3;align-self:flex-end}.bubble small{display:block;color:#b4c5b9;font-size:10px;margin-bottom:4px;letter-spacing:.7px}.composer{display:flex;gap:8px;align-items:flex-end;border:1px solid #405046;border-radius:17px;padding:8px;background:#141b18}.composer input{flex:1;min-width:0;background:transparent;border:0;outline:0;color:var(--ink);padding:9px 5px}.iconbtn,.send,.action{border:1px solid var(--line);background:#26342d;color:var(--mint2);border-radius:12px;padding:10px 13px;transition:transform .16s,border-color .16s,background .16s}.iconbtn{min-width:42px}.send{background:#a7cdb4;color:#17221b;border-color:#a7cdb4;font-weight:800}.iconbtn:hover,.send:hover,.action:hover{transform:translateY(-2px);border-color:var(--mint)}.quick{display:flex;gap:7px;flex-wrap:wrap;margin-top:11px}.quick button{border:1px solid var(--line);background:#202a25;color:#c9d8cd;border-radius:30px;padding:7px 10px;font-size:11px}.side-stack{display:flex;flex-direction:column;gap:10px}.metric{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid #2d3933}.metric:last-child{border:0}.metric span{color:var(--muted);font-size:12px}.metric strong{font-size:14px}.activity{display:flex;flex-direction:column;gap:8px}.event{display:flex;gap:10px;align-items:flex-start;font-size:12px;color:#c7d2ca}.event i{width:8px;height:8px;border-radius:50%;background:var(--mint);margin-top:5px;flex:0 0 auto}.event.error i{background:var(--red)}.event.wait i{background:var(--warn)}.muted{color:var(--muted);font-size:12px}.actionrow{display:flex;flex-wrap:wrap;gap:7px}.action{font-size:11px;padding:8px 10px}.permission{margin-top:12px;padding:12px;border:1px solid #5b5039;border-radius:14px;background:#2c291f;color:#e9d7b5;font-size:11px}.install{display:none}.footer{margin-top:14px;text-align:center;color:#7f9085;font-size:11px}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}@keyframes pulse{50%{opacity:.45}}.busy .dot{animation:pulse 1s infinite}
+@media(max-width:760px){.shell{padding:13px 11px 28px}.grid{grid-template-columns:1fr}.hero{padding:20px}.chat{min-height:230px;max-height:420px}.status{font-size:10px}.top{margin-bottom:14px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+</style></head>
+<body><div class="shell">
+<header class="top"><div class="brand"><div class="mark">M</div><div><h1>Mokivo</h1><p>Personal Instagram operations assistant</p></div></div><div class="status" id="systemStatus"><i class="dot"></i><span>Connecting</span></div></header>
+<section class="hero"><div class="eyebrow">YOUR CONTROL CENTER</div><h2>Talk to Jarvis.</h2><p>Ask for scripts, Reel performance, content research or comment automation. Learning runs in the background; sensitive actions always ask first.</p></section>
+<div class="grid">
+<section class="panel"><h3>Jarvis assistant</h3><div class="chat" id="chat" aria-live="polite"><div class="bubble jarvis"><small>JARVIS</small>I'm ready. Ask me to make a Reel script, analyse performance, refresh learning or check your automation.</div></div>
+<form class="composer" id="commandForm"><button class="iconbtn" id="mic" type="button" title="Voice input. Microphone permission is requested by your browser." aria-label="Start voice input">🎙</button><input id="command" autocomplete="off" placeholder="Tell Jarvis what you need…" maxlength="700"><button class="send" id="send" type="submit">Send</button></form>
+<div class="quick"><button data-command="Make me a Reel script using what has performed best">Make a script</button><button data-command="Analyse my latest Reel performance and learn">Analyse my Reels</button><button data-command="Show my automation status">System status</button><button data-command="Enable comment monitoring">Comment monitoring</button></div>
+<div class="permission">Sensitive actions — such as enabling automatic public replies, sending messages or pausing automation — require a separate confirmation. Microphone access is controlled by Android/browser permissions.</div></section>
+<aside class="side-stack">
+<section class="panel"><h3>Learning engine</h3><div class="metric"><span>Reels in memory</span><strong id="reelCount">—</strong></div><div class="metric"><span>Tracked competitor profiles</span><strong id="competitorCount">—</strong></div><div class="metric"><span>Background learning</span><strong id="learningState">Checking…</strong></div><div class="metric"><span>Last learning run</span><strong id="lastRun">—</strong></div><p class="muted">Uses available account insights and public signals from profiles you track. Caption hooks can be analysed; spoken hooks need transcript access.</p><div class="actionrow"><button class="action" id="learnNow" title="Sync your Reels and tracked public competitor signals now.">Learn now</button><button class="action" id="refresh" title="Refresh system status without changing settings.">Refresh status</button></div></section>
+<section class="panel"><h3>Automation & permissions</h3><div class="metric"><span>Comment review</span><strong id="commentState">—</strong></div><div class="metric"><span>Automatic replies</span><strong id="replyState">—</strong></div><div class="metric"><span>Jarvis background checks</span><strong id="automationState">—</strong></div><div class="actionrow"><button class="action" data-command="Enable comment monitoring">Review comments</button><button class="action" data-command="Enable automatic replies">Auto replies</button><button class="action" data-command="Pause automation">Pause automation</button></div></section>
+<section class="panel"><h3>Recent activity</h3><div class="activity" id="activity"><div class="event wait"><i></i><span>Waiting for the first status check.</span></div></div></section>
+</aside></div><div class="footer">Mokivo runs only with the permissions and API access you grant. No hidden Instagram access.</div>
+</div>
+<script>
+(()=>{const $=id=>document.getElementById(id),chat=$('chat'),input=$('command');let busy=false,recognition=null,listening=false;
+function bubble(text,who='jarvis'){const el=document.createElement('div');el.className='bubble '+who;const label=document.createElement('small');label.textContent=who==='user'?'YOU':'JARVIS';el.append(label,document.createTextNode(text));chat.append(el);chat.scrollTop=chat.scrollHeight;return el}
+function speak(text){if(!('speechSynthesis'in window))return;const u=new SpeechSynthesisUtterance(text.slice(0,900));u.lang='hi-IN';u.rate=1;window.speechSynthesis.cancel();window.speechSynthesis.speak(u)}
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined,cache:'no-store'});let data={};try{data=await r.json()}catch(e){}if(!r.ok)throw new Error(data.detail||'Request failed');return data}
+function addEvent(text,type=''){const el=document.createElement('div');el.className='event '+type;const dot=document.createElement('i'),span=document.createElement('span');span.textContent=text;el.append(dot,span);$('activity').prepend(el);while($('activity').children.length>5)$('activity').lastChild.remove()}
+async function refresh(){try{const d=await api('/api/jarvis/status');$('systemStatus').innerHTML='<i class="dot"></i><span>System ready</span>';$('reelCount').textContent=d.reels??'—';$('competitorCount').textContent=d.competitors??'—';$('learningState').textContent=d.learning_enabled?'Scheduled':'Paused';$('lastRun').textContent=d.last_run||'Not yet';$('commentState').textContent=d.comments_enabled?'On':'Off';$('replyState').textContent=d.auto_replies_enabled?'On':'Off';$('automationState').textContent=d.automation_enabled?'On':'Off';(d.events||[]).forEach(x=>addEvent(x.summary,x.status==='error'?'error':''));}catch(e){$('systemStatus').innerHTML='<span>Connection issue</span>';addEvent(e.message,'error')}}
+async function runCommand(raw){const text=raw.trim();if(!text||busy)return;busy=true;$('send').disabled=true;$('systemStatus').classList.add('busy');bubble(text,'user');input.value='';let answer='';
+try{
+ const q=text.toLowerCase();
+ if(/\b(script|reel script|hook|caption idea|make me a reel)\b/.test(q)){
+   const topic=text.replace(/^(jarvis[,: ]*)/i,'').trim()||'Create a fresh Reel based on my strongest recent performance patterns';
+   const d=await api('/api/ai/generate',{topic,kind:'Reel script + hook',language:'Natural Hindi',audience:'Indian Instagram audience',tone:'Engaging, natural and authentic',goal:'Improve watch time, shares and saves using actual account learning'});
+   answer=d.text+'\n\nI used the saved performance memory ('+d.learning_reels+' Reels).';
+   try{await api('/api/ai/drafts',{title:'Jarvis · '+topic.slice(0,90),content:d.text,kind:'Reel script + hook'});answer+='\n\nSaved this script to your content memory.';}catch(e){answer+='\n\nI could not save the draft: '+e.message;}
+   addEvent('Generated a script using current Reel memory.');
+ }else if(/\b(learn|analyse|analyze|sync|refresh|study)\b/.test(q)){
+   const d=await api('/api/automation/run',{});
+   answer=d.message||'Learning run completed.';addEvent(answer);
+ }else if(/\b(status|how are|system|health|working)\b/.test(q)){
+   const d=await api('/api/jarvis/status');answer='Here is the current status:\n• Reels in memory: '+d.reels+'\n• Competitor profiles tracked: '+d.competitors+'\n• Background learning: '+(d.learning_enabled?'scheduled':'paused')+'\n• Comment review: '+(d.comments_enabled?'on':'off')+'\n• Automatic replies: '+(d.auto_replies_enabled?'on':'off')+'\n• Jarvis automation: '+(d.automation_enabled?'on':'off')+'\n• Last run: '+(d.last_run||'not yet');
+ }else if(/\b(enable|turn on|start)\b/.test(q)&&/comment|review/.test(q)){
+   if(!confirm('Permission request: allow Mokivo to monitor incoming Instagram comments and hold risky comments for review? No replies are sent by enabling monitoring alone.')){answer='Permission not granted. Comment monitoring remains unchanged.';}else{const d=await api('/api/comments/settings',{comments_enabled:true});answer='Comment monitoring is enabled. Automatic replies remain '+(d.auto_replies_enabled?'on':'off')+'.';}
+ }else if(/\b(enable|turn on|start)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
+   if(!confirm('Permission request: allow AI to draft and automatically send low-risk public replies to Instagram comments? Risky or uncertain comments will still be held for approval.')){answer='Permission not granted. Automatic replies remain off.';}else{await api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true});answer='Automatic replies are enabled. Risky comments will be held for approval.';}
+ }else if(/\b(disable|turn off|stop)\b/.test(q)&&/auto.?repl|automatic repl/.test(q)){
+   await api('/api/comments/settings',{auto_replies_enabled:false});answer='Automatic replies are off.';
+ }else if(/\b(disable|turn off|stop)\b/.test(q)&&/comment|review/.test(q)){
+   await api('/api/comments/settings',{comments_enabled:false});answer='Comment monitoring is off.';
+ }else if(/\b(pause|stop)\b.*\bautomation\b/.test(q)){
+   if(!confirm('Pause background learning and the Jarvis automation cycle? Existing comment-to-DM settings are not changed by this action.'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:false});answer='Background automation paused.';}
+ }else if(/\b(resume|enable|start)\b.*\bautomation\b/.test(q)){
+   if(!confirm('Resume scheduled background learning and account analysis?'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:true});answer='Background automation resumed.';}
+ }else{
+   answer='I can make scripts, analyse and learn from your Reels, check system status, and manage comment review settings. Try: “Make me a Reel script” or “Analyse my Reels”.';
+ }
+ bubble(answer);if(answer.length<800)speak(answer);await refresh();
+}catch(e){answer='I could not complete that: '+e.message;bubble(answer);addEvent(answer,'error');}
+finally{busy=false;$('send').disabled=false;$('systemStatus').classList.remove('busy');input.focus();}
+}
+$('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(input.value)});
+document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
+$('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
+$('refresh').addEventListener('click',refresh);
+$('mic').addEventListener('click',()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){bubble('Voice recognition is not available in this browser. Try Chrome on Android.');return;}if(listening){recognition.stop();listening=false;$('mic').textContent='🎙';return;}recognition=new SR();recognition.lang='hi-IN';recognition.interimResults=false;recognition.maxAlternatives=1;recognition.onresult=e=>{const t=e.results[0][0].transcript;input.value=t;runCommand(t)};recognition.onerror=e=>bubble('Microphone error: '+e.error);recognition.onend=()=>{listening=false;$('mic').textContent='🎙'};try{recognition.start();listening=true;$('mic').textContent='■'}catch(e){bubble(e.message)}});
+let installEvent=null;window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e;const b=document.createElement('button');b.className='action';b.textContent='Install Mokivo';b.onclick=async()=>{installEvent.prompt();await installEvent.userChoice;installEvent=null;b.remove()};document.querySelector('.top').append(b)});
+if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js').catch(()=>{}));
+refresh();setInterval(refresh,45000);
+})();
+</script></body></html>"""
+
+
+def install_jarvis_hub(app, db, require_admin):
+    router = APIRouter()
+
+    @router.get("/jarvis", response_class=HTMLResponse)
+    def jarvis_page(_=Depends(require_admin)):
+        return HTMLResponse(PAGE)
+
+    @router.get("/api/jarvis/status")
+    def jarvis_status(_=Depends(require_admin)):
+        def scalar(sql, args=()):
+            rows, _ = db(sql, args, True)
+            return rows[0][0] if rows else 0
+        reels = scalar("SELECT COUNT(*) FROM ai_reel_memory")
+        try:
+            competitors = scalar("SELECT COUNT(*) FROM mokivo_competitors")
+        except Exception:
+            competitors = 0
+        try:
+            comments_enabled = scalar("SELECT value FROM mokivo_comment_settings WHERE name=?", ("comments_enabled",)) == "1"
+            auto_replies_enabled = scalar("SELECT value FROM mokivo_comment_settings WHERE name=?", ("auto_replies_enabled",)) == "1"
+        except Exception:
+            comments_enabled = auto_replies_enabled = False
+        try:
+            automation_enabled = scalar("SELECT value FROM mokivo_automation_settings WHERE name=?", ("enabled",)) == "1"
+            runs, _ = db("SELECT status,summary,created_at FROM mokivo_automation_runs ORDER BY id DESC LIMIT 4", fetch=True)
+        except Exception:
+            automation_enabled, runs = False, []
+        events = [{"status": str(r[0] or ""), "summary": str(r[1] or "")[:180]} for r in runs]
+        last_run = str(runs[0][2])[:16] if runs else ""
+        return {
+            "reels": int(reels or 0),
+            "competitors": int(competitors or 0),
+            "comments_enabled": comments_enabled,
+            "auto_replies_enabled": auto_replies_enabled,
+            "automation_enabled": automation_enabled,
+            "learning_enabled": automation_enabled,
+            "last_run": last_run,
+            "events": events,
+        }
+
+    app.include_router(router)
