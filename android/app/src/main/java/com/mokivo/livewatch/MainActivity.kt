@@ -24,6 +24,7 @@ import org.json.JSONObject
 class MainActivity : android.app.Activity() {
     private lateinit var web: WebView
     private var pendingTicket: String? = null
+    private var pendingReferenceTicket: String? = null
     private val projectionRequest = 701
     private val micRequest = 702
     private val baseUrl = "https://mokivo-ai-test.onrender.com"
@@ -71,6 +72,7 @@ class MainActivity : android.app.Activity() {
                     return@runOnUiThread
                 }
                 pendingTicket = data.getString("ticket")
+                pendingReferenceTicket = data.getString("referenceTicket")
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                     ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), micRequest)
                 } else requestProjection()
@@ -79,7 +81,7 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun requestTicket() {
-        web.evaluateJavascript("(async()=>{try{const r=await fetch('/api/jarvis/voice-ticket',{method:'POST',credentials:'same-origin'});const d=await r.json();MokivoNative.ticketReady(JSON.stringify({ok:r.ok,ticket:d.ticket,error:d.detail||d.error||'Sign in to Mokivo first'}));}catch(e){MokivoNative.ticketReady(JSON.stringify({ok:false,error:String(e)}));}})()", null)
+        web.evaluateJavascript("(async()=>{try{const [r,s]=await Promise.all([fetch('/api/jarvis/voice-ticket',{method:'POST',credentials:'same-origin'}),fetch('/api/jarvis/live-reference-ticket',{method:'POST',credentials:'same-origin'})]);const [d,e]=await Promise.all([r.json(),s.json()]);MokivoNative.ticketReady(JSON.stringify({ok:r.ok&&s.ok,ticket:d.ticket,referenceTicket:e.ticket,error:d.detail||e.detail||d.error||e.error||'Sign in to Mokivo first'}));}catch(e){MokivoNative.ticketReady(JSON.stringify({ok:false,error:String(e)}));}})()", null)
     }
 
     private fun requestProjection() {
@@ -91,7 +93,7 @@ class MainActivity : android.app.Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == micRequest) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) requestProjection()
-            else { pendingTicket = null; Toast.makeText(this, "Microphone permission is needed for natural conversation.", Toast.LENGTH_LONG).show() }
+            else { pendingTicket = null; pendingReferenceTicket = null; Toast.makeText(this, "Microphone permission is needed for natural conversation.", Toast.LENGTH_LONG).show() }
         }
     }
 
@@ -100,11 +102,14 @@ class MainActivity : android.app.Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == projectionRequest) {
             val ticket = pendingTicket
+            val referenceTicket = pendingReferenceTicket
             pendingTicket = null
-            if (resultCode == Activity.RESULT_OK && data != null && !ticket.isNullOrBlank()) {
+            pendingReferenceTicket = null
+            if (resultCode == Activity.RESULT_OK && data != null && !ticket.isNullOrBlank() && !referenceTicket.isNullOrBlank()) {
                 val intent = Intent(this, LiveWatchService::class.java).apply {
                     action = LiveWatchService.ACTION_START
                     putExtra(LiveWatchService.EXTRA_TICKET, ticket)
+                    putExtra(LiveWatchService.EXTRA_REFERENCE_TICKET, referenceTicket)
                     putExtra(LiveWatchService.EXTRA_RESULT_CODE, resultCode)
                     putExtra(LiveWatchService.EXTRA_PROJECTION_DATA, data)
                 }
