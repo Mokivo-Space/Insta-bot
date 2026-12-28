@@ -141,8 +141,7 @@ async function runQuickCommand(command,button){
    await api('/api/comments/settings',{comments_enabled:true,auto_replies_enabled:true});
    addEvent('AI-reviewed automatic replies enabled. Risky comments remain approval-gated.');
   }else if(value==='pause automation'){
-   await api('/api/jarvis/settings',{bot_paused:true});
-   await api('/api/automation/settings',{enabled:false});
+   await api('/api/jarvis/settings',{bot_paused:true,automation_enabled:false});
    addEvent('Automation paused. No new scheduled learning cycle will run.');
   }else{
    runCommand(command);return;
@@ -343,6 +342,12 @@ def install_jarvis_hub(app, db, require_admin):
                 value = "1" if body[key] else "0"
                 db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (setting_name, value))
                 changed[key] = body[key]
+        if "automation_enabled" in body:
+            if not isinstance(body["automation_enabled"], bool):
+                raise HTTPException(400, "automation_enabled must be true or false.")
+            db("INSERT INTO mokivo_automation_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+               ("enabled", "1" if body["automation_enabled"] else "0"))
+            changed["automation_enabled"] = body["automation_enabled"]
         if "dm_mode" in body:
             mode = str(body["dm_mode"]).lower()
             if mode not in ("both", "keywords"):
