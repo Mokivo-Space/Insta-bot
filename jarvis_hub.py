@@ -771,7 +771,7 @@ Rules:
             raw = base64.b64decode(image, validate=True)
         except Exception:
             raise HTTPException(400, "The reference image is not valid base64.")
-        if len(raw) > 512000 or not (raw.startswith(b"\\xff\\xd8\\xff") or raw.startswith(b"\\x89PNG")):
+        if len(raw) > 512000 or not (raw.startswith(b"\xff\xd8\xff") or raw.startswith(b"\x89PNG")):
             raise HTTPException(400, "Only a small JPEG or PNG reference image is accepted.")
         if not description:
             description = "Visual reference saved during a Jarvis Live Watch session."
