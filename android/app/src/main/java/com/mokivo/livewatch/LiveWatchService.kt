@@ -240,6 +240,9 @@ class LiveWatchService : Service() {
     private fun handleGeminiMessage(raw: String) {
         try {
             val content = JSONObject(raw).optJSONObject("serverContent") ?: return
+            if (content.optBoolean("interrupted")) {
+                try { audioTrack?.pause(); audioTrack?.flush(); audioTrack?.play() } catch (_: Exception) { }
+            }
             val parts = content.optJSONObject("modelTurn")?.optJSONArray("parts") ?: return
             for (i in 0 until parts.length()) {
                 val part = parts.optJSONObject(i) ?: continue
