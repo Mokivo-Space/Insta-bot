@@ -88,7 +88,7 @@ def install_security_center(app, db, require_admin):
             fetch_site = request.headers.get("sec-fetch-site", "")
             host = request.headers.get("host", "").lower()
             origin_host = urlsplit(origin).netloc.lower() if origin else ""
-            if (origin and origin_host != host) or (not origin and fetch_site != "same-origin"):
+            if (origin and origin_host != host) or fetch_site == "cross-site" or (not origin and fetch_site != "same-origin"):
                 record("csrf_blocked", "high", ip, "Cross-origin state change blocked on " + path)
                 response = JSONResponse({"detail": "Cross-origin request blocked. Open Mokivo directly and try again."}, status_code=403)
                 response.headers["X-Content-Type-Options"] = "nosniff"
@@ -135,7 +135,7 @@ def install_security_center(app, db, require_admin):
         if limited:
             record("request_throttled", "medium", ip, "Rate limit triggered: " + reason + " for " + path)
             response = JSONResponse({"detail": "Too many requests. Wait a few minutes and try again."}, status_code=429)
-            response.headers["Retry-After"] = "60"
+            response.headers["Retry-After"] = "600" if reason == "authentication lockout" else "60"
         else:
             response = await call_next(request)
             if response.status_code == 401:
