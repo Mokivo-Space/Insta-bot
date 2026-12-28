@@ -371,7 +371,7 @@ def dashboard(request: Request, _: bool = Depends(require_admin)):
     )
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mokivo Space · Control Center</title><meta name="theme-color" content="#111322"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Mokivo"><link rel="manifest" href="/manifest.webmanifest"><link rel="icon" type="image/png" sizes="192x192" href="/app-icon-192.png"><link rel="apple-touch-icon" href="/app-icon-192.png">
 <style>
-:root{{--bg:#080912;--panel:#111322;--panel2:#171a2d;--ink:#f4f4ff;--muted:#9296b1;--line:#272a42;--purple:#8b7cff;--cyan:#64d9e8;--green:#5ce0a0;--red:#ff7189;--shadow:0 18px 55px #0005}}
+:root{{--bg:#080609;--panel:#160d12;--panel2:#211018;--ink:#fff1f4;--muted:#bba4ad;--line:#43202b;--purple:#e33456;--cyan:#ff8198;--green:#ff91a4;--red:#ff607b;--shadow:0 18px 55px #0007}}
 *{{box-sizing:border-box}}
 html{{scroll-behavior:smooth}}
 body{{margin:0;min-height:100vh;background:radial-gradient(ellipse at 12% 0%,#28205b66 0,transparent 34%),radial-gradient(ellipse at 90% 18%,#123c4a55 0,transparent 28%),var(--bg);color:var(--ink);font:14px/1.55 Inter,ui-sans-serif,system-ui,-apple-system,sans-serif}}
