@@ -15,6 +15,8 @@ def test_jarvis_quick_controls_call_real_settings_apis():
     assert "api('/api/jarvis/settings',{bot_paused:true,automation_enabled:false})" in source
     assert "api('/api/jarvis/settings',{bot_paused:false,automation_enabled:true})" in source
     assert 'data-command="Resume automation"' in source
+    assert "if(value==='show my automation status'){const ok=await refresh();if(ok)addEvent('System status refreshed.');return;}" in source
+    assert "return false}}" in source
     assert "async function runQuickCommand" in source
 
 
