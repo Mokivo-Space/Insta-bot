@@ -80,13 +80,13 @@ class LiveWatchService : Service() {
         if (intent?.action == ACTION_STOP) { stopEverything(); return START_NOT_STICKY }
         if (intent?.action == ACTION_LEARN) { saveLatestReference(); return START_NOT_STICKY }
         if (intent?.action == ACTION_START && !running.get()) {
-            createChannel()
-            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIFICATION_ID, notification())
             val ticket = intent.getStringExtra(EXTRA_TICKET).orEmpty()
             referenceTicket = intent.getStringExtra(EXTRA_REFERENCE_TICKET)
             includeReelAudio = intent.getBooleanExtra(EXTRA_INCLUDE_REEL_AUDIO, false)
             val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
             val data = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(EXTRA_PROJECTION_DATA, Intent::class.java) else @Suppress("DEPRECATION") intent.getParcelableExtra(EXTRA_PROJECTION_DATA)
+            createChannel()
+            if (Build.VERSION.SDK_INT >= 29) startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(NOTIFICATION_ID, notification())
             if (ticket.isBlank() || referenceTicket.isNullOrBlank() || data == null) { stopEverything(); return START_NOT_STICKY }
             startSession(ticket, code, data)
         }
