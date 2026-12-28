@@ -206,8 +206,37 @@ def install_comment_agent(app, db, require_admin):
             except Exception:
                 data = {}
             if r.status_code >= 400 or (isinstance(data, dict) and data.get("success") is False):
-                msg = (data.get("error") or {}).get("message") or "Instagram rejected the delete request."
-                raise HTTPException(502, str(msg)[:400])
+                # Meta can occasionally return an error after the mutation has already
+                # completed. Verify the comment's existence before reporting failure.
+                try:
+                    with httpx.Client(timeout=12) as verify_client:
+                        verify = verify_client.get(
+                            f"{GRAPH}/{comment_id}",
+                            headers={"Authorization": "Bearer " + tok},
+                            params={"fields": "id"},
+                        )
+                    try:
+                        verify_data = verify.json()
+                    except Exception:
+                        verify_data = {}
+                    verify_error = verify_data.get("error") if isinstance(verify_data, dict) else {}
+                    verify_code = verify_error.get("code") if isinstance(verify_error, dict) else None
+                    verify_message = str(verify_error.get("message") or "").lower() if isinstance(verify_error, dict) else ""
+                    comment_is_gone = verify.status_code == 404 or (
+                        verify.status_code >= 400 and (
+                            verify_code in (100, 803) or
+                            "does not exist" in verify_message or
+                            "cannot be loaded" in verify_message
+                        )
+                    )
+                    if not comment_is_gone:
+                        msg = (data.get("error") or {}).get("message") or "Instagram rejected the delete request."
+                        raise HTTPException(502, str(msg)[:400])
+                except HTTPException:
+                    raise
+                except Exception:
+                    msg = (data.get("error") or {}).get("message") or "Instagram rejected the delete request."
+                    raise HTTPException(502, str(msg)[:400])
         except HTTPException:
             raise
         except Exception as exc:
