@@ -76,7 +76,11 @@ def install_comment_agent(app, db, require_admin):
         return {"needs_approval": True, "reason": "AI review unavailable; held for manual approval.", "suggested_reply": ""}
 
     def gate_comment(account_id, comment):
-        if get_setting("comments_enabled") != "1":
+        comments_on = get_setting("comments_enabled") == "1"
+        auto_on = get_setting("auto_replies_enabled") == "1"
+        print(f"[comment-debug] agent_settings review_on={comments_on} auto_reply_on={auto_on}", flush=True)
+        if not comments_on:
+            print("[comment-debug] agent_skipped reason=review_disabled", flush=True)
             return False
         comment_id = str(comment.get("id") or "").strip()
         if not comment_id:
@@ -90,19 +94,24 @@ def install_comment_agent(app, db, require_admin):
             db("INSERT INTO mokivo_comment_approvals(comment_id,username,comment_text,reason,suggested_reply,status) VALUES(?,?,?,?,?,'pending') ON CONFLICT(comment_id) DO NOTHING", (comment_id, str(user.get("username") or "?")[:80], comment_text[:1500], reason, reply))
             db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?", ("held for Mokivo approval", "held: approval required", "held: approval required", comment_id))
             return True
-        if get_setting("auto_replies_enabled") == "1":
+        if auto_on:
             safe_reply = reply or "Thanks for your comment! 😊"
             comment["_mokivo_public_reply_handled"] = True
             try:
                 tok = token()
                 if not tok:
                     comment["_mokivo_public_reply_status"] = "failed: Instagram token unavailable"
+                    print("[comment-debug] public_reply_result sent=False reason=token_missing", flush=True)
                 else:
                     with httpx.Client(timeout=20) as client:
                         response = client.post(f"{GRAPH}/{comment_id}/replies", headers={"Authorization": "Bearer " + tok}, data={"message": safe_reply})
                     comment["_mokivo_public_reply_status"] = "sent" if response.is_success else "failed: " + response.text[:180]
+                    print(f"[comment-debug] public_reply_result sent={response.is_success} http_status={response.status_code}", flush=True)
             except Exception as exc:
                 comment["_mokivo_public_reply_status"] = "failed: " + type(exc).__name__
+                print(f"[comment-debug] public_reply_result sent=False error_type={type(exc).__name__}", flush=True)
+        else:
+            print("[comment-debug] agent_skipped reason=auto_replies_disabled", flush=True)
         return False
 
     app.state.mokivo_comment_gate = gate_comment
