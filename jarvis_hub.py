@@ -297,7 +297,7 @@ async function loadElevenVoices(){
 }
 async function getContentProject(){if(!lastContentProjectId)throw new Error('Create a script with Jarvis first.');const data=await api('/api/jarvis/content/latest');if(!data.project)throw new Error('No saved script was found.');return data.project;}
 async function renderAnimatedReel(){
- const btn=$('renderBtn');btn.disabled=true;btn.textContent='Rendering animation…';
+ const btn=$('renderBtn');if(lastVideoUrl){URL.revokeObjectURL(lastVideoUrl);lastVideoUrl=null;}$('videoPreview').style.display='none';$('videoDownload').style.display='none';btn.disabled=true;btn.textContent='Rendering animation…';
  try{
   const project=await getContentProject(),scenes=Array.isArray(project.scenes)?project.scenes:[];
   if(!scenes.length)throw new Error('This script has no scene plan to animate.');
