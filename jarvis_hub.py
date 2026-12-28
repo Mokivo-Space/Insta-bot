@@ -59,6 +59,7 @@ try{
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
      const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket});
      answer=done.reply||'The requested change was applied.';
+     if(done.content_project_id){lastContentProjectId=done.content_project_id;$('contentTools').style.display='flex';}
      addEvent(answer);
    }else answer='Cancelled. Nothing was changed.';
  }else answer=plan.reply||'I am listening. Tell me a little more about what you want.';
@@ -72,7 +73,7 @@ document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
 let lastContentProjectId=null;
-$('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
+$('voiceoverBtn').addEventListener('click',async()=>{if(!lastContentProjectId)return;if(!confirm('Generate this voiceover with ElevenLabs? This may use your ElevenLabs credits.'))return;const b=$('voiceoverBtn');b.disabled=true;b.textContent='Generating…';try{const result=await api('/api/jarvis/content/voiceover',{project_id:lastContentProjectId});const audio=$('voicePreview');audio.src=result.audio_url;audio.style.display='block';audio.load();addEvent('ElevenLabs voiceover generated.');}catch(e){addEvent(e.message,'error');}finally{b.disabled=false;b.textContent='Make ElevenLabs voiceover';}});
 let liveSocket=null,micStream=null,audioContext=null,processor=null,playCursor=0,voiceTicketBusy=false;
 function pcmBase64(float32){const pcm=new Int16Array(float32.length);for(let i=0;i<float32.length;i++){const s=Math.max(-1,Math.min(1,float32[i]));pcm[i]=s<0?s*32768:s*32767;}let binary='';const bytes=new Uint8Array(pcm.buffer);for(let i=0;i<bytes.length;i++)binary+=String.fromCharCode(bytes[i]);return btoa(binary)}
 function playGeminiAudio(b64){const raw=atob(b64),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);const pcm=new Int16Array(bytes.buffer);const buffer=audioContext.createBuffer(1,pcm.length,24000);const channel=buffer.getChannelData(0);for(let i=0;i<pcm.length;i++)channel[i]=pcm[i]/32768;const source=audioContext.createBufferSource();source.buffer=buffer;source.connect(audioContext.destination);const now=audioContext.currentTime;playCursor=Math.max(playCursor,now);source.start(playCursor);playCursor+=buffer.duration}
@@ -431,19 +432,14 @@ Rules:
             duration = action.get("duration_seconds") or 30
             tone = str(action.get("tone") or "natural, engaging")
             audience = str(action.get("audience") or "Indian Instagram viewers")
-            created = await create_claude_project(brief, language, duration, tone, audience)
-            p = created["project"]
-            scene_lines = []
-            for i, scene in enumerate(p.get("scenes", [])[:8], 1):
-                scene_lines.append(str(i) + ". " + str(scene.get("seconds","")) + "s — " +
-                                   str(scene.get("visual","")) + "\nVIDEO PROMPT: " +
-                                   str(scene.get("video_prompt","")))
-            reply_text = ("**" + str(p.get("title") or "Your Reel script") + "**\n\nHOOK: " +
-                          str(p.get("hook") or "") + "\n\nVOICEOVER:\n" +
-                          str(p.get("narration") or "") + "\n\nSCENES:\n" +
-                          "\n\n".join(scene_lines) + "\n\nCAPTION: " +
-                          str(p.get("caption") or "") + "\nCTA: " + str(p.get("cta") or ""))
-            return {"reply": reply_text, "content_project_id": created["project_id"]}
+            ticket = secrets.token_urlsafe(24)
+            pending_agent_actions[ticket] = {"expires":time.time()+180,
+                "action":{"type":kind,"brief":brief,"language":language,
+                          "duration_seconds":duration,"tone":tone,"audience":audience},
+                "reply":reply}
+            return {"reply":reply or "I can create the script and scene prompts with Claude.",
+                    "confirmation_required":True,"ticket":ticket,
+                    "confirmation_text":"Generate this Reel script with Claude through OpenRouter? This may use your OpenRouter credits. Video prompts will be prepared for Google Flow; this will not render video or publish anything."}
         if kind == "configure_post_dm_rule":
             post_id = str(action.get("post_id") or "").strip()
             if post_id == "latest":
@@ -508,6 +504,23 @@ Rules:
             raise HTTPException(400, "That confirmation expired. Please ask Jarvis again.")
         a = pending["action"]
         kind = a["type"]
+        if kind == "generate_script":
+            created = await create_claude_project(a.get("brief"), a.get("language","Hindi"),
+                a.get("duration_seconds",30), a.get("tone","natural, engaging"),
+                a.get("audience","Indian Instagram viewers"))
+            p = created["project"]
+            scene_lines = []
+            for i, scene in enumerate(p.get("scenes", [])[:8], 1):
+                scene_lines.append(str(i) + ". " + str(scene.get("seconds","")) + "s — " +
+                                   str(scene.get("visual","")) + "\\nVIDEO PROMPT: " +
+                                   str(scene.get("video_prompt","")))
+            result = ("SCRIPT: " + str(p.get("title") or "Your Reel script") +
+                      "\\n\\nHOOK: " + str(p.get("hook") or "") +
+                      "\\n\\nVOICEOVER:\\n" + str(p.get("narration") or "") +
+                      "\\n\\nSCENES (paste prompts into Google Flow):\\n" +
+                      "\\n\\n".join(scene_lines) + "\\n\\nCAPTION: " +
+                      str(p.get("caption") or "") + "\\nCTA: " + str(p.get("cta") or ""))
+            return {"ok":True,"reply":result,"content_project_id":created["project_id"]}
         if kind == "configure_post_dm_rule":
             db("INSERT INTO post_dm_rules(post_id,trigger_mode,keyword,message,enabled) VALUES(?,?,?,?,?) ON CONFLICT(post_id) DO UPDATE SET trigger_mode=excluded.trigger_mode,keyword=excluded.keyword,message=excluded.message,enabled=excluded.enabled,updated_at=CURRENT_TIMESTAMP",
                (a["post_id"],a["trigger_mode"],a["keyword"],a["message"],1 if a["enabled"] else 0))
