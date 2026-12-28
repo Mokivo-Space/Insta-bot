@@ -1,0 +1,83 @@
+import sqlite3
+
+from fastapi import FastAPI, Depends, HTTPException
+from fastapi.testclient import TestClient
+
+from security_center import install_security_center
+
+
+def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("ADMIN_KEY", "do-not-return-this")
+    monkeypatch.setenv("APP_SECRET", "never-return-this-secret")
+    monkeypatch.setenv("GEMINI_API_KEY", "never-return-this-key")
+    db_path = tmp_path / "security.sqlite3"
+
+    def db(sql, args=(), fetch=False):
+        connection = sqlite3.connect(db_path)
+        try:
+            cursor = connection.cursor()
+            cursor.execute(sql, args)
+            connection.commit()
+            rows = cursor.fetchall() if fetch else []
+            count = cursor.rowcount
+            cursor.close()
+            return rows, count
+        finally:
+            connection.close()
+
+    def require_admin():
+        return True
+
+    app = FastAPI()
+    install_security_center(app, db, require_admin)
+
+    @app.get("/needs-auth")
+    def needs_auth(_=Depends(lambda: (_ for _ in ()).throw(HTTPException(401, "no")))):
+        return {"ok": True}
+
+    client = TestClient(app)
+    page = client.get("/security")
+    assert page.status_code == 200
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert page.headers["x-frame-options"] == "SAMEORIGIN"
+
+    lab = client.get("/dev-lab")
+    assert lab.status_code == 200
+    assert "Nothing here executes code on the server" in lab.text
+
+    overview = client.get("/api/security/overview")
+    assert overview.status_code == 200
+    body = overview.text
+    assert "never-return-this-secret" not in body
+    assert "never-return-this-key" not in body
+    assert "do-not-return-this" not in body
+
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+
+    assert client.get("/needs-auth").status_code == 401
+    events = client.get("/api/security/events").json()["events"]
+    assert any(event["event"] == "authentication_failed" for event in events)
+
+
+def test_rate_limit_returns_429(tmp_path):
+    db_path = tmp_path / "limits.sqlite3"
+
+    def db(sql, args=(), fetch=False):
+        connection = sqlite3.connect(db_path)
+        try:
+            cursor = connection.cursor()
+            cursor.execute(sql, args)
+            connection.commit()
+            rows = cursor.fetchall() if fetch else []
+            count = cursor.rowcount
+            cursor.close()
+            return rows, count
+        finally:
+            connection.close()
+
+    app = FastAPI()
+    install_security_center(app, db, lambda: True)
+    client = TestClient(app)
+    statuses = [client.get("/security").status_code for _ in range(181)]
+    assert statuses[-1] == 429
