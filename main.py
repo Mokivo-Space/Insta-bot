@@ -227,25 +227,31 @@ def handle(account_id, comment):
            ("held: comment review error", "held: review error", "held: review error", comment_id))
         return
     rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
+        rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
     matched = next(((keyword, message) for keyword, message in rows
-                    if re.search(rf"(?<!\\w){re.escape(keyword)}(?!\\w)", comment_text, re.I)), None)
-        # Only explicit keyword campaigns can trigger a DM.
+                    if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", comment_text, re.I)), None)
+
+    # Only explicit keyword campaigns can trigger a DM.
     message = matched[1] if matched else ""
     dm_status = "skipped: no keyword match" if not message else "sending"
+
     if message:
         try:
-            response = httpx.post(f"{API}/{account_id}/messages", headers=AUTH, timeout=20,
-                                  json={"recipient": {"comment_id": comment_id}, "message": {"text": message}})
+            response = httpx.post(
+                f"{API}/{account_id}/messages",
+                headers=AUTH,
+                timeout=20,
+                json={"recipient": {"comment_id": comment_id}, "message": {"text": message}}
+            )
             dm_status = "sent" if response.is_success else f"failed: {response.text[:250]}"
         except httpx.HTTPError as exc:
             dm_status = f"failed: {type(exc).__name__}"
-        public_status = "off"
+
+    public_status = "off"
 
     # Avoid duplicate replies if the AI comment agent already replied.
     if comment.get("_mokivo_public_reply_handled"):
-        public_status = comment.get(
-            "_mokivo_public_reply_status", "handled"
-        )
+        public_status = comment.get("_mokivo_public_reply_status", "handled")
 
     elif setting("public_replies") == "1":
         try:
@@ -253,29 +259,16 @@ def handle(account_id, comment):
                 f"{API}/{comment_id}/replies",
                 headers=AUTH,
                 timeout=20,
-                data={
-                    "message": setting(
-                        "public_reply_message",
-                        "I've sent you a DM! Please check your inbox. 👋"
-                    )
-                }
+                data={"message": setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")}
             )
-            public_status = (
-                "sent" if public.is_success
-                else f"failed: {public.text[:250]}"
-            )
-        except httpx.HTTPError as exc:
-            public_status = f"failed: {type(exc).__name__}"
-        db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
-        try:
-            public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20,
-                                data={"message": setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")})
             public_status = "sent" if public.is_success else f"failed: {public.text[:250]}"
         except httpx.HTTPError as exc:
             public_status = f"failed: {type(exc).__name__}"
-    db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
-       (f"DM: {dm_status} | Public: {public_status}", dm_status, public_status, comment_id))
 
+    db(
+        "UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?",
+        (f"DM: {dm_status} | Public: {public_status}", dm_status, public_status, comment_id)
+    )
 
 @app.get("/dashboard", response_class=HTMLResponse)
 def dashboard(request: Request, _: bool = Depends(require_admin)):
