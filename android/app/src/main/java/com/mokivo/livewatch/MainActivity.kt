@@ -1,0 +1,105 @@
+package com.mokivo.livewatch
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+
+class MainActivity : ComponentActivity() {
+    private lateinit var web: WebView
+    private var pendingTicket: String? = null
+    private val projectionRequest = 701
+    private val micRequest = 702
+    private val baseUrl = "https://mokivo-ai-test.onrender.com"
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        web = WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.mediaPlaybackRequiresUserGesture = false
+            CookieManager.getInstance().setAcceptCookie(true)
+            addJavascriptInterface(WatchBridge(), "MokivoNative")
+            webViewClient = object : WebViewClient() {}
+            loadUrl("$baseUrl/jarvis")
+        }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(web, LinearLayout.LayoutParams(-1, 0, 1f))
+        val watch = Button(this).apply {
+            text = "▶  Watch Reels with Jarvis"
+            setOnClickListener { requestTicket() }
+        }
+        root.addView(watch, LinearLayout.LayoutParams(-1, -2))
+        setContentView(root)
+    }
+
+    private inner class WatchBridge {
+        @JavascriptInterface fun ticketReady(json: String) { runOnUiThread {
+            try {
+                val data = JSONObject(json)
+                if (!data.optBoolean("ok")) {
+                    Toast.makeText(this@MainActivity, data.optString("error", "Could not start Live Watch"), Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                pendingTicket = data.getString("ticket")
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), micRequest)
+                } else requestProjection()
+            } catch (_: Exception) { Toast.makeText(this@MainActivity, "Could not read the Jarvis session ticket.", Toast.LENGTH_LONG).show() }
+        } }
+    }
+
+    private fun requestTicket() {
+        web.evaluateJavascript("(async()=>{try{const r=await fetch('/api/jarvis/voice-ticket',{method:'POST',credentials:'same-origin'});const d=await r.json();MokivoNative.ticketReady(JSON.stringify({ok:r.ok,ticket:d.ticket,error:d.detail||d.error||'Sign in to Mokivo first'}));}catch(e){MokivoNative.ticketReady(JSON.stringify({ok:false,error:String(e)}));}})()", null)
+    }
+
+    private fun requestProjection() {
+        val manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        startActivityForResult(manager.createScreenCaptureIntent(), projectionRequest)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == micRequest) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) requestProjection()
+            else { pendingTicket = null; Toast.makeText(this, "Microphone permission is needed for natural conversation.", Toast.LENGTH_LONG).show() }
+        }
+    }
+
+    @Deprecated("Uses the platform MediaProjection consent activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == projectionRequest) {
+            val ticket = pendingTicket
+            pendingTicket = null
+            if (resultCode == Activity.RESULT_OK && data != null && !ticket.isNullOrBlank()) {
+                val intent = Intent(this, LiveWatchService::class.java).apply {
+                    action = LiveWatchService.ACTION_START
+                    putExtra(LiveWatchService.EXTRA_TICKET, ticket)
+                    putExtra(LiveWatchService.EXTRA_RESULT_CODE, resultCode)
+                    putExtra(LiveWatchService.EXTRA_PROJECTION_DATA, data)
+                }
+                ContextCompat.startForegroundService(this, intent)
+                Toast.makeText(this, "Live Watch started. Switch to Instagram; use the notification to stop.", Toast.LENGTH_LONG).show()
+            } else Toast.makeText(this, "Screen sharing was cancelled.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    override fun onDestroy() {
+        web.destroy()
+        super.onDestroy()
+    }
+}
