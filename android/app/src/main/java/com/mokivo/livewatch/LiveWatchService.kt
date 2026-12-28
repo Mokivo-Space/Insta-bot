@@ -291,11 +291,14 @@ class LiveWatchService : Service() {
             val content = JSONObject(raw).optJSONObject("serverContent") ?: return
             val outputText = content.optJSONObject("outputTranscription")?.optString("text").orEmpty().lowercase()
             val inputText = content.optJSONObject("inputTranscription")?.optString("text").orEmpty().trim().lowercase()
-            if (referenceTicket != null && (outputText.contains("remember this") || outputText.contains("save this") || outputText.contains("remember it") || outputText.contains("save it") || outputText.contains("learn this")) && (outputText.contains("?") || outputText.contains("want me"))) {
+            val askedToSave = referenceTicket != null &&
+                (outputText.contains("remember this") || outputText.contains("save this") || outputText.contains("remember it") || outputText.contains("save it") || outputText.contains("learn this")) &&
+                (outputText.contains("?") || outputText.contains("want me"))
+            if (askedToSave) {
                 saveApprovalPending = true
                 updateNotification("Jarvis asked to remember this style. Say yes or tap Learn this to save it.")
             }
-            if (saveApprovalPending && inputText.isNotBlank()) {
+            if (!askedToSave && saveApprovalPending && inputText.isNotBlank()) {
                 val negative = listOf("no", "nope", "nah", "nahi", "nahin", "not now", "don't save", "dont save", "skip", "mat karo")
                     .any { inputText == it || inputText.startsWith("$it ") } ||
                     inputText.contains("don't") || inputText.contains("do not") || inputText.contains("but no")
