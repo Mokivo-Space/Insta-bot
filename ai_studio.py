@@ -82,7 +82,17 @@ def install_ai_studio(app, db, require_admin):
         data = await graph_get(client, "me/assigned_instagram_accounts", {"fields": "id,username"})
         accounts = data.get("data", [])
         if not accounts: raise HTTPException(404, "No assigned Instagram account found. Check the existing Instagram connection.")
-        account = accounts[0]
+        active_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("active_instagram_account_id",), True,
+        )
+        active_id = str(active_rows[0][0]) if active_rows else ""
+        account = next(
+            (item for item in accounts if str(item.get("id")) == active_id),
+            None,
+        ) if active_id else accounts[0]
+        if account is None:
+            raise HTTPException(409, "The selected Instagram account is not available with this Meta connection. Reconnect that account.")
         media = await graph_get(client, f"{account['id']}/media", {"fields": "id,caption,media_type,media_product_type,permalink,timestamp", "limit": "50"})
         return account, media.get("data", [])
 
