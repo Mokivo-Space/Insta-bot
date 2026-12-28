@@ -87,13 +87,23 @@ def install_security_center(app, db, require_admin):
         now = time.monotonic()
         if request.method in {"POST", "PUT", "PATCH", "DELETE"} and path != "/webhook":
             origin = request.headers.get("origin")
-            fetch_site = request.headers.get("sec-fetch-site", "")
+            referer = request.headers.get("referer")
+            fetch_site = request.headers.get("sec-fetch-site", "").lower()
             host = request.headers.get("host", "").lower()
             origin_host = urlsplit(origin).netloc.lower() if origin else ""
-            if (origin and origin_host != host) or fetch_site == "cross-site" or (not origin and fetch_site != "same-origin"):
-                record("csrf_blocked", "high", ip, "Cross-origin state change blocked on " + path)
+            referer_host = urlsplit(referer).netloc.lower() if referer else ""
+            # Fail closed when browser provenance is absent. All dashboard writes are
+            # same-origin fetch/form requests; Meta's signed webhook is exempt above.
+            provenance_ok = (
+                (bool(origin) and origin_host == host)
+                or (not origin and bool(referer) and referer_host == host)
+                or (not origin and not referer and fetch_site == "same-origin")
+            )
+            if not provenance_ok or fetch_site == "cross-site":
+                record("csrf_blocked", "high", ip, "Cross-origin or unverifiable state change blocked on " + path)
                 response = JSONResponse({"detail": "Cross-origin request blocked. Open Mokivo directly and try again."}, status_code=403)
-                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        response.headers["X-Content-Type-Options"] = "nosniff"
                 response.headers["X-Frame-Options"] = "SAMEORIGIN"
                 response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
                 response.headers["Permissions-Policy"] = "microphone=(self), camera=(self), geolocation=(), clipboard-read=(), clipboard-write=(self)"
