@@ -37,7 +37,10 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <section class="reference-panel" style="margin-top:13px;padding:12px;border:1px solid #405046;border-radius:15px;background:#151d19">
 <strong style="display:block;font-size:12px;margin-bottom:5px">Video references (optional, recommended)</strong>
 <p class="muted" style="margin:0 0 9px">Show Jarvis the look you want before creating a script: style, layout, colours, typography, character, mood or motion. Up to 4 images, 5 MB each.</p>
-<div class="actionrow"><label class="action" for="referenceFiles">＋ Add reference images</label><input id="referenceFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none"><button class="action" id="clearReferences" type="button">Clear references</button></div>
+<div class="actionrow"><label class="action" for="referenceFiles">＋ Add reference images</label><input id="referenceFiles" type="file" accept="image/png,image/jpeg,image/webp" multiple style="display:none"><label class="action" for="referenceVideo">＋ Add a Reel / video</label><input id="referenceVideo" type="file" accept="video/mp4,video/webm,video/quicktime" style="display:none"><button class="action" id="clearReferences" type="button">Clear references</button></div>
+<p class="muted" style="margin:8px 0 0">You can show Jarvis a real Reel. It samples up to 8 frames across the video so Claude can study the visual sequence, pacing, edits and style. Video up to 100 MB; visuals only for now (audio isn't analysed).</p>
+<video id="referenceVideoPreview" controls playsinline style="display:none;width:min(100%,220px);margin-top:9px;border-radius:12px"></video>
+<div id="referenceVideoStatus" class="muted" style="margin-top:6px"></div>
 <div id="referencePreview" class="actionrow" style="margin-top:9px"></div>
 </section>
 <div class="quick" id="contentTools" style="display:none;flex-wrap:wrap">
@@ -70,7 +73,7 @@ try{
  if(plan.content_project_id){generatedProjectId=plan.content_project_id;lastContentProjectId=generatedProjectId;$('contentTools').style.display='flex';}
  if(plan.confirmation_required){
    if(confirm(plan.confirmation_text||'Jarvis wants to make this change. Continue?')){
-     const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket,reference_images:selectedReferenceImages});
+     const done=await api('/api/jarvis/agent/confirm',{ticket:plan.ticket,reference_images:selectedReferenceImages,reference_video_frames:selectedReferenceVideoFrames,reference_video_meta:referenceVideoMeta});
      answer=done.reply||'The requested change was applied.';
      if(done.content_project_id){lastContentProjectId=done.content_project_id;$('contentTools').style.display='flex';loadElevenVoices();}
      addEvent(answer);
@@ -85,7 +88,7 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
-let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null,selectedReferenceImages=[];
+let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null,selectedReferenceImages=[],selectedReferenceVideoFrames=[],referenceVideoMeta=null,referenceVideoUrl=null;
 function renderReferencePreviews(){
  const root=$('referencePreview');root.innerHTML='';
  selectedReferenceImages.forEach((ref,index)=>{
@@ -107,7 +110,37 @@ $('referenceFiles').addEventListener('change',async e=>{
  }
  renderReferencePreviews();
 });
-$('clearReferences').addEventListener('click',()=>{selectedReferenceImages=[];renderReferencePreviews()});
+$('referenceVideo').addEventListener('change',async e=>{
+ const file=e.target.files&&e.target.files[0];e.target.value='';
+ if(!file)return;
+ if(!['video/mp4','video/webm','video/quicktime'].includes(file.type)){addEvent('Use an MP4, WebM or MOV video.','error');return;}
+ if(file.size>100*1024*1024){addEvent('Keep the reference video under 100 MB.','error');return;}
+ if(referenceVideoUrl)URL.revokeObjectURL(referenceVideoUrl);
+ referenceVideoUrl=URL.createObjectURL(file);
+ const preview=$('referenceVideoPreview');preview.src=referenceVideoUrl;preview.style.display='block';
+ $('referenceVideoStatus').textContent='Reading the Reel and sampling frames…';
+ selectedReferenceVideoFrames=[];referenceVideoMeta=null;
+ try{
+  const video=document.createElement('video');video.muted=true;video.playsInline=true;video.preload='metadata';video.src=referenceVideoUrl;
+  await new Promise((resolve,reject)=>{video.onloadedmetadata=resolve;video.onerror=()=>reject(new Error('Could not read this video. Try another MP4.'))});
+  const duration=Math.min(video.duration||0,180);
+  if(!duration)throw new Error('This video has no readable duration.');
+  const canvas=document.createElement('canvas');const ctx=canvas.getContext('2d');
+  const count=Math.min(8,Math.max(3,Math.ceil(duration/3)));
+  for(let n=0;n<count;n++){
+   const at=count===1?0:Math.min(duration-0.12,(duration*(n+0.5)/count));
+   video.currentTime=Math.max(0,at);
+   await new Promise((resolve,reject)=>{video.onseeked=resolve;video.onerror=()=>reject(new Error('Could not sample a frame.'))});
+   const scale=Math.min(1,720/(video.videoWidth||720));canvas.width=Math.round((video.videoWidth||720)*scale);canvas.height=Math.round((video.videoHeight||1280)*scale);
+   ctx.drawImage(video,0,0,canvas.width,canvas.height);
+   selectedReferenceVideoFrames.push({name:'Reel frame '+(n+1),mime:'image/jpeg',timestamp_seconds:Number(at.toFixed(2)),data:canvas.toDataURL('image/jpeg',0.72)});
+  }
+  referenceVideoMeta={name:file.name,duration_seconds:Number(video.duration.toFixed(2)),sampled_frames:selectedReferenceVideoFrames.map(x=>x.timestamp_seconds)};
+  $('referenceVideoStatus').textContent='Ready: '+selectedReferenceVideoFrames.length+' sampled frames from '+Math.round(video.duration)+'s Reel. Jarvis will analyse the sequence.';
+  renderReferencePreviews();
+ }catch(err){selectedReferenceVideoFrames=[];referenceVideoMeta=null;$('referenceVideoStatus').textContent=err.message;addEvent(err.message,'error');}
+});
+$('clearReferences').addEventListener('click',()=>{selectedReferenceImages=[];selectedReferenceVideoFrames=[];referenceVideoMeta=null;$('referenceVideoStatus').textContent='';$('referenceVideoPreview').style.display='none';if(referenceVideoUrl){URL.revokeObjectURL(referenceVideoUrl);referenceVideoUrl=null;}renderReferencePreviews()});
 renderReferencePreviews();
 async function loadElevenVoices(){
  const select=$('voiceChoice');select.innerHTML='<option value="">Loading voices…</option>';
@@ -291,7 +324,7 @@ def install_jarvis_hub(app, db, require_admin):
     except Exception:
         pass
 
-    async def create_claude_project(brief, language="Hindi", duration=30, tone="natural, engaging", audience="Indian Instagram viewers", reference_images=None):
+    async def create_claude_project(brief, language="Hindi", duration=30, tone="natural, engaging", audience="Indian Instagram viewers", reference_images=None, reference_video_meta=None):
         api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
         if not api_key:
             raise HTTPException(503, "Claude scriptwriting is not configured. The test service needs OPENROUTER_API_KEY.")
@@ -318,11 +351,20 @@ When reference images are provided, inspect them carefully. Extract only the req
             "requirements": "Strong first 2-second hook, clear progression, visual scene prompts, natural CTA."
         }
         reference_images = reference_images if isinstance(reference_images, list) else []
-        if len(reference_images) > 4:
-            raise HTTPException(400, "Attach no more than 4 reference images.")
+        reference_video_meta = reference_video_meta if isinstance(reference_video_meta, dict) else None
+        video_frames = reference_video_meta.get("frames", []) if reference_video_meta else []
+        if len(reference_images) > 4 or len(video_frames) > 8 or len(reference_images) + len(video_frames) > 12:
+            raise HTTPException(400, "Use up to 4 reference images and 8 video frames.")
+        if reference_video_meta:
+            user["reference_video"] = {
+                "filename": str(reference_video_meta.get("name") or "reference Reel")[:120],
+                "duration_seconds": reference_video_meta.get("duration_seconds"),
+                "sampled_timestamps_seconds": [f.get("timestamp_seconds") for f in video_frames if isinstance(f, dict)],
+                "instruction": "These are ordered frames sampled across one reference Reel. Analyse the progression between frames, visual pacing, cuts, composition, typography, transitions and recurring style. Treat timestamps as sequence order. Adapt the visual language, do not copy the exact content."
+            }
         image_parts = []
         saved_references = []
-        for ref in reference_images:
+        for ref in reference_images + video_frames:
             if not isinstance(ref, dict):
                 continue
             data_url = str(ref.get("data") or "")
@@ -333,7 +375,7 @@ When reference images are provided, inspect them carefully. Extract only the req
             if len(data_url) > 7_000_000:
                 raise HTTPException(413, "A reference image is too large. Keep each image under 5 MB.")
             image_parts.append({"type":"image_url","image_url":{"url":data_url}})
-            saved_references.append({"name":name,"mime":mime,"data":data_url})
+            saved_references.append({"name":name,"mime":mime,"timestamp_seconds":ref.get("timestamp_seconds"),"data":data_url})
         try:
             async with httpx.AsyncClient(timeout=55) as client:
                 response = await client.post(
@@ -611,7 +653,8 @@ Rules:
         if kind == "generate_script":
             created = await create_claude_project(a.get("brief"), a.get("language","Hindi"),
                 a.get("duration_seconds",30), a.get("tone","natural, engaging"),
-                a.get("audience","Indian Instagram viewers"), body.get("reference_images", []))
+                a.get("audience","Indian Instagram viewers"), body.get("reference_images", []),
+                {**(body.get("reference_video_meta") or {}), "frames": body.get("reference_video_frames", [])})
             p = created["project"]
             scene_lines = []
             for i, scene in enumerate(p.get("scenes", [])[:8], 1):
