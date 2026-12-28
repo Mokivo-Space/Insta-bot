@@ -107,6 +107,8 @@ from automation_engine import install_automation_engine
 install_automation_engine(app, db, require_admin)
 from mokivo_action_engine import install_action_engine
 install_action_engine(app, db, require_admin)
+from mokivo_comment_agent import install_comment_agent
+install_comment_agent(app, db, require_admin)
 def admin_key(key):
     if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
         raise HTTPException(403, "Wrong key")
