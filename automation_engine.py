@@ -102,8 +102,10 @@ def install_automation_engine(app, db, require_admin):
                 active_id = str(active_rows[0][0]) if active_rows else ""
                 account = next(
                     (item for item in accounts if str(item.get("id")) == active_id),
-                    accounts[0],
-                )
+                    None,
+                ) if active_id else accounts[0]
+                if account is None:
+                    raise RuntimeError("The selected Instagram account is not available with this Meta connection. Reconnect that account.")
                 account_id = str(account["id"])
                 media = await graph(client, f"{account_id}/media", {"fields":"id,caption,media_type,media_product_type,permalink,timestamp", "limit":"50"})
                 reels = [x for x in media.get("data",[]) if x.get("media_product_type") == "REELS" or x.get("media_type") == "VIDEO"]
