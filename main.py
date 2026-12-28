@@ -114,11 +114,6 @@ from jarvis_hub import install_jarvis_hub
 install_jarvis_hub(app, db, require_admin)
 from security_center import install_security_center
 install_security_center(app, db, require_admin)
-def admin_key(key):
-    if not ADMIN_KEY or not hmac.compare_digest(key.encode(), ADMIN_KEY.encode()):
-        raise HTTPException(403, "Wrong key")
-
-
 @app.api_route("/", methods=["GET", "HEAD"])
 def home():
     return RedirectResponse("/dashboard", status_code=302)
