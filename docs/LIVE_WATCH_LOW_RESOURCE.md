@@ -20,7 +20,7 @@ This is a native Android capability. The existing mobile web/PWA cannot reliably
 - Use MediaProjection consent for every new session. Android's own system UI must identify what is shared.
 - Run a foreground service with the mediaProjection type and visible persistent notification while capturing.
 - Request microphone permission separately. Never silently capture system audio.
-- Respect Android's projection stop callback and handle app-window selection / resize.
+- Respect Android's projection stop callback. The initial capture uses current display metrics; orientation changes and app-window resize edge cases remain part of real-device validation.
 - No automatic start on boot, no hidden capture, and no capture while the user has not started a session.
 - Keep an obvious in-app Stop control and Android notification Stop action.
 
