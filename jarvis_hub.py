@@ -795,6 +795,7 @@ Rules:
         reference_id = secrets.token_urlsafe(12)
         db("INSERT INTO mokivo_live_visual_memories(id,image_base64,description,user_note) VALUES(?,?,?,?)",
            (reference_id, image, description, note))
+        db("DELETE FROM mokivo_live_visual_memories WHERE id NOT IN (SELECT id FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 20)")
         return {"ok": True, "id": reference_id, "message": "Visual reference saved with your approval."}
 
     @router.get("/api/jarvis/live-references")
