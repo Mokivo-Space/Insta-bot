@@ -19,6 +19,104 @@ _WINDOW = 60
 _AUTH_WINDOW = 600
 _MAX_BUCKETS = 5000
 
+
+# Original Mokivo Space WebGL sunset-to-moon ocean scene, adapted for app-wide use.
+MOKIVO_3D_SKY_SCRIPT = r"""<script id="mokivo-3d-sky">(()=>{const still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// 3D sky: p goes 0 (sunset, sun) to 1 (night, moon) with scroll
+const cv=document.querySelector('.sky'),head=document.querySelector('header'),gl=cv&&cv.getContext('webgl',{antialias:false});
+const frag=`precision highp float;
+uniform vec2 res;uniform float t,p;
+float h(vec2 q){vec3 a=fract(vec3(q.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+float n(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
+float fbm(vec2 x){float v=0.,a=.5;for(int k=0;k<5;k++){v+=a*n(x);x=x*2.03+7.;a*=.5;}return v;}
+const float H=.34;
+float night(){return smoothstep(.3,.65,p);}
+float crat(vec2 x){vec2 i=floor(x),f=fract(x);float v=0.;
+for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){vec2 g=vec2(a,b),c=i+g;float r=.12+.38*h(c+9.);
+float d=length(g+vec2(h(c),h(c+4.))-f)/r;v+=(exp(-pow((d-1.)*4.,2.))*.5-smoothstep(1.,.2,d)*.45)*r*step(.45,h(c+2.));}return v;}
+float land(vec2 x){return crat(x*3.)+crat(x*7.+11.)*.5+crat(x*16.+5.)*.22+fbm(x*9.)*.25;}
+vec2 body(){float asp=res.x/res.y;
+float y=p<.5?mix(.66,H-.14,smoothstep(0.,.45,p)):mix(H-.14,.74,smoothstep(.5,.95,p));return vec2(.5*asp,y);}
+vec3 sky(vec2 u){
+float e=clamp((u.y-H)/(1.-H),0.,1.),nt=night();
+vec3 day=mix(vec3(1.,.62,.28),vec3(.80,.34,.34),smoothstep(0.,.3,e));day=mix(day,vec3(.20,.17,.38),smoothstep(.25,.95,e));
+vec3 dark=mix(vec3(.10,.16,.30),vec3(.01,.02,.07),smoothstep(0.,.7,e));
+vec3 c=mix(day,dark,nt);
+float d=length(u-body()),R=.085*min(1.,res.x/res.y*1.5);
+float moonSide=step(.5,p);
+vec3 halo=mix(vec3(1.,.55,.2),vec3(.35,.45,.65),moonSide);
+c+=halo*(exp(-d*9.)*.55+exp(-d*2.5)*.25*(1.-moonSide));
+vec2 q=(u-body())/R;
+q.x+=sin(q.y*24.+t*1.6)*.022*(1.-moonSide)*smoothstep(H+.16,H,u.y);
+q.y*=1.+.14*(1.-moonSide)*smoothstep(H+.2,H,body().y);
+float r=length(q),z=sqrt(max(0.,1.-r*r));
+float disc=smoothstep(1.015,.975,r);
+if(moonSide<.5){
+float low=smoothstep(H,.66,body().y);
+vec3 core=mix(vec3(1.,.82,.36),vec3(1.,.99,.90),low),edge=mix(vec3(1.,.36,.06),vec3(1.,.70,.25),low);
+vec3 sunC=mix(edge,core,pow(z,.55))+(fbm(q*9.+vec2(t*.15,0.))-.5)*.10;
+c=mix(c,max(sunC,c+vec3(.06,.11,.08)),smoothstep(1.06,.9,r));
+c+=vec3(1.,.72,.35)*exp(-abs(r-1.)*5.)*.22;
+c*=mix(vec3(1.),vec3(1.,.80,.62),disc*(1.-low)*smoothstep(.5,-1.,q.y));
+}else if(disc>0.){
+vec2 m=q/(1.+z*.8);
+float e=.012,h0=land(m);
+vec2 gr=vec2(land(m+vec2(e,0.))-h0,land(m+vec2(0.,e))-h0)/e;
+vec3 N=normalize(vec3(q,z+.02)-vec3(gr*.11,0.));
+vec3 L=normalize(vec3(.68,.30,.55));
+float lit=smoothstep(-.08,.25,dot(vec3(q,z),L))*(.25+.85*max(dot(N,L),0.));
+float mare=smoothstep(.42,.68,fbm(m*2.6+4.));
+vec3 alb=mix(vec3(.93,.91,.86),vec3(.46,.47,.51),mare)*(.9+.25*h0+.2*(fbm(m*22.)-.5));
+c=mix(c,alb*lit*1.12+vec3(.035,.05,.09),disc);}
+vec2 cu=vec2(u.x*1.6+t*.012,u.y*9.);
+float cl=smoothstep(.5,.85,fbm(cu+fbm(cu*.5)))*smoothstep(0.,.12,e)*smoothstep(.75,.25,e);
+vec3 lit=mix(vec3(1.,.55,.38),vec3(.10,.13,.23),nt)+halo*exp(-d*4.)*.35;
+c=mix(c,lit,cl*.7);
+vec2 g=floor(u*res.y/3.);
+c+=step(.997,h(g))*nt*smoothstep(.1,.4,e)*(.5+.3*sin(t*1.5+h(g+3.)*40.))*(1.-disc)*(1.-cl);
+for(int k=0;k<5;k++){float f=float(k);
+vec2 bp=vec2(mod(t*.018+h(vec2(f,2.))*.25+f*.04,res.x/res.y+.2)-.1,.74+h(vec2(f,7.))*.08+sin(t*.7+f)*.006);
+vec2 d2=(u-bp)/.011;float wing=abs(d2.y-abs(d2.x)*(.35+.3*sin(t*5.+f*2.))+.1*d2.x*d2.x);
+c=mix(c,vec3(.12,.05,.12),smoothstep(.28,.08,wing)*step(abs(d2.x),1.)*(1.-nt)*.8);}
+return c;}
+void main(){
+vec2 u=gl_FragCoord.xy/res.y;float y=gl_FragCoord.y/res.y;
+vec3 c;
+if(y>H)c=sky(u);else{
+float depth=(H-y)/H;
+vec2 wp=vec2((u.x-.5*res.x/res.y)/(depth+.08),1./(depth+.08));
+float w=fbm(wp*vec2(3.,7.)+vec2(t*.15,t*.5))-.5;
+float w2=n(wp*vec2(9.,22.)-vec2(t*.3,t*.9))-.5;
+vec2 m=vec2(u.x+(w*.12+w2*.04)*(depth+.1),2.*H-y+(w*.1+w2*.05)*depth);
+m.y=max(m.y,H+.002);
+c=sky(m)*mix(.85,.45,depth);
+float path=exp(-abs(u.x-body().x)/(.025+depth*.14));
+float spark=smoothstep(.62,.88,n(wp*vec2(28.,70.)+vec2(t*.9,t*2.3)));
+c+=mix(vec3(1.,.78,.38),vec3(.65,.75,.95),step(.5,p))*path*spark*.75*smoothstep(H-.1,H+.12,body().y)*(1.-depth*.6);
+c=mix(c,mix(vec3(.12,.06,.16),vec3(.005,.015,.04),night()),depth*.45+smoothstep(.55,1.,depth)*.45);}
+c*=1.-.12*smoothstep(.06,.2,p);
+c+=(h(gl_FragCoord.xy)-.5)/255.;
+gl_FragColor=vec4(c,1.);}`;
+let U;
+if(gl){const pr=gl.createProgram();
+[[gl.VERTEX_SHADER,'attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}'],[gl.FRAGMENT_SHADER,frag]].forEach(([k,src])=>{const o=gl.createShader(k);gl.shaderSource(o,src);gl.compileShader(o);gl.attachShader(pr,o)});
+gl.linkProgram(pr);
+if(gl.getProgramParameter(pr,gl.LINK_STATUS)){gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+U=Object.fromEntries(['res','t','p','cy'].map(k=>[k,gl.getUniformLocation(pr,k)]))}}
+let smooth=0,last=0;
+function draw(now){
+const target=Math.max(0,Math.min(1,scrollY/(document.documentElement.scrollHeight-innerHeight||1)));
+smooth=still?target:smooth+(target-smooth)*.12;
+if(U){const k=Math.min(1,850/Math.max(cv.clientWidth,cv.clientHeight)),w=cv.clientWidth*k|0,hh=cv.clientHeight*k|0;
+if(cv.width!==w||cv.height!==hh){cv.width=w;cv.height=hh;gl.viewport(0,0,w,hh)}
+const hero=Math.max(0,1-scrollY/innerHeight);
+gl.uniform2f(U.res,w,hh);gl.uniform1f(U.t,still?0:now/1000);gl.uniform1f(U.p,smooth);gl.uniform1f(U.cy,.5+.14*hero);gl.drawArrays(gl.TRIANGLES,0,3)}}
+const tick=now=>{if(document.hidden)return;if(now-last>33){last=now;draw(now)}requestAnimationFrame(tick)};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!still)requestAnimationFrame(tick)});
+addEventListener('scroll',()=>{if(head)head.classList.toggle('scrolled',scrollY>30);if(still)draw(0)},{passive:true});
+if(still){draw(0);addEventListener('resize',()=>draw(0))}else requestAnimationFrame(tick);
+})();</script>"""
+
 SECURITY_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#090609"><title>Mokivo · Security Center</title>
 <style>
 :root{color-scheme:dark;--bg:#090609;--panel:#170d12;--line:#49202d;--red:#ed3155;--pink:#ff8ca1;--muted:#bca9af;--ink:#fff2f5}
@@ -77,7 +175,7 @@ def install_security_center(app, db, require_admin):
             visual_css = r"""
 <style id="mokivo-cinematic-ui">
 :root{--mokivo-hot:#ff3658;--mokivo-soft:#ff9baf}
-html{scroll-behavior:smooth;background:#080b14}\nbody{background:transparent!important;isolation:isolate}\nbody:before,body:after{display:none!important}\n.sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block}
+html{scroll-behavior:smooth;background:#080b14}\nbody{background:transparent!important;isolation:isolate}\nbody:before,body:after{z-index:-2}\n.sky{position:fixed;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none;display:block}
 body{isolation:isolate}
 body:before,body:after{content:"";position:fixed;pointer-events:none;left:0;right:0}
 body:before{inset:0;z-index:0;opacity:.78;background:
@@ -109,6 +207,7 @@ a:hover{color:#ffd2dc;text-shadow:0 0 13px #ff365855}
                 body_at = page.find(">", page.find("<body")) + 1
                 page = page[:body_at] + "<canvas class=\"sky\" id=\"mokivo-3d-sky-canvas\" aria-hidden=\"true\"></canvas>" + page[body_at:]
             if 'id="mokivo-3d-sky"' not in page and "</body>" in page:
+                page = page.replace("</body>", MOKIVO_3D_SKY_SCRIPT + "</body>", 1)
                 page = page.replace("</body>", "<script id=\"mokivo-3d-sky\">(()=>{const still=matchMedia('(prefers-reduced-motion:reduce)').matches;\n// 3D sky: p goes 0 (sunset, sun) to 1 (night, moon) with scroll\nconst cv=document.querySelector('.sky'),head=document.querySelector('header'),gl=cv&&cv.getContext('webgl',{antialias:false});\nconst frag=`precision highp float;\nuniform vec2 res;uniform float t,p;\nfloat h(vec2 q){vec3 a=fract(vec3(q.xyx)*.1031);a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}\nfloat n(vec2 x){vec2 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}\nfloat fbm(vec2 x){float v=0.,a=.5;for(int k=0;k<5;k++){v+=a*n(x);x=x*2.03+7.;a*=.5;}return v;}\nconst float H=.34;\nfloat night(){return smoothstep(.3,.65,p);}\nfloat crat(vec2 x){vec2 i=floor(x),f=fract(x);float v=0.;\nfor(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){vec2 g=vec2(a,b),c=i+g;float r=.12+.38*h(c+9.);\nfloat d=length(g+vec2(h(c),h(c+4.))-f)/r;v+=(exp(-pow((d-1.)*4.,2.))*.5-smoothstep(1.,.2,d)*.45)*r*step(.45,h(c+2.));}return v;}\nfloat land(vec2 x){return crat(x*3.)+crat(x*7.+11.)*.5+crat(x*16.+5.)*.22+fbm(x*9.)*.25;}\nvec2 body(){float asp=res.x/res.y;\nfloat y=p<.5?mix(.66,H-.14,smoothstep(0.,.45,p)):mix(H-.14,.74,smoothstep(.5,.95,p));return vec2(.5*asp,y);}\nvec3 sky(vec2 u){\nfloat e=clamp((u.y-H)/(1.-H),0.,1.),nt=night();\nvec3 day=mix(vec3(1.,.62,.28),vec3(.80,.34,.34),smoothstep(0.,.3,e));day=mix(day,vec3(.20,.17,.38),smoothstep(.25,.95,e));\nvec3 dark=mix(vec3(.10,.16,.30),vec3(.01,.02,.07),smoothstep(0.,.7,e));\nvec3 c=mix(day,dark,nt);\nfloat d=length(u-body()),R=.085*min(1.,res.x/res.y*1.5);\nfloat moonSide=step(.5,p);\nvec3 halo=mix(vec3(1.,.55,.2),vec3(.35,.45,.65),moonSide);\nc+=halo*(exp(-d*9.)*.55+exp(-d*2.5)*.25*(1.-moonSide));\nvec2 q=(u-body())/R;\nq.x+=sin(q.y*24.+t*1.6)*.022*(1.-moonSide)*smoothstep(H+.16,H,u.y);\nq.y*=1.+.14*(1.-moonSide)*smoothstep(H+.2,H,body().y);\nfloat r=length(q),z=sqrt(max(0.,1.-r*r));\nfloat disc=smoothstep(1.015,.975,r);\nif(moonSide<.5){\nfloat low=smoothstep(H,.66,body().y);\nvec3 core=mix(vec3(1.,.82,.36),vec3(1.,.99,.90),low),edge=mix(vec3(1.,.36,.06),vec3(1.,.70,.25),low);\nvec3 sunC=mix(edge,core,pow(z,.55))+(fbm(q*9.+vec2(t*.15,0.))-.5)*.10;\nc=mix(c,max(sunC,c+vec3(.06,.11,.08)),smoothstep(1.06,.9,r));\nc+=vec3(1.,.72,.35)*exp(-abs(r-1.)*5.)*.22;\nc*=mix(vec3(1.),vec3(1.,.80,.62),disc*(1.-low)*smoothstep(.5,-1.,q.y));\n}else if(disc>0.){\nvec2 m=q/(1.+z*.8);\nfloat e=.012,h0=land(m);\nvec2 gr=vec2(land(m+vec2(e,0.))-h0,land(m+vec2(0.,e))-h0)/e;\nvec3 N=normalize(vec3(q,z+.02)-vec3(gr*.11,0.));\nvec3 L=normalize(vec3(.68,.30,.55));\nfloat lit=smoothstep(-.08,.25,dot(vec3(q,z),L))*(.25+.85*max(dot(N,L),0.));\nfloat mare=smoothstep(.42,.68,fbm(m*2.6+4.));\nvec3 alb=mix(vec3(.93,.91,.86),vec3(.46,.47,.51),mare)*(.9+.25*h0+.2*(fbm(m*22.)-.5));\nc=mix(c,alb*lit*1.12+vec3(.035,.05,.09),disc);}\nvec2 cu=vec2(u.x*1.6+t*.012,u.y*9.);\nfloat cl=smoothstep(.5,.85,fbm(cu+fbm(cu*.5)))*smoothstep(0.,.12,e)*smoothstep(.75,.25,e);\nvec3 lit=mix(vec3(1.,.55,.38),vec3(.10,.13,.23),nt)+halo*exp(-d*4.)*.35;\nc=mix(c,lit,cl*.7);\nvec2 g=floor(u*res.y/3.);\nc+=step(.997,h(g))*nt*smoothstep(.1,.4,e)*(.5+.3*sin(t*1.5+h(g+3.)*40.))*(1.-disc)*(1.-cl);\nfor(int k=0;k<5;k++){float f=float(k);\nvec2 bp=vec2(mod(t*.018+h(vec2(f,2.))*.25+f*.04,res.x/res.y+.2)-.1,.74+h(vec2(f,7.))*.08+sin(t*.7+f)*.006);\nvec2 d2=(u-bp)/.011;float wing=abs(d2.y-abs(d2.x)*(.35+.3*sin(t*5.+f*2.))+.1*d2.x*d2.x);\nc=mix(c,vec3(.12,.05,.12),smoothstep(.28,.08,wing)*step(abs(d2.x),1.)*(1.-nt)*.8);}\nreturn c;}\nvoid main(){\nvec2 u=gl_FragCoord.xy/res.y;float y=gl_FragCoord.y/res.y;\nvec3 c;\nif(y>H)c=sky(u);else{\nfloat depth=(H-y)/H;\nvec2 wp=vec2((u.x-.5*res.x/res.y)/(depth+.08),1./(depth+.08));\nfloat w=fbm(wp*vec2(3.,7.)+vec2(t*.15,t*.5))-.5;\nfloat w2=n(wp*vec2(9.,22.)-vec2(t*.3,t*.9))-.5;\nvec2 m=vec2(u.x+(w*.12+w2*.04)*(depth+.1),2.*H-y+(w*.1+w2*.05)*depth);\nm.y=max(m.y,H+.002);\nc=sky(m)*mix(.85,.45,depth);\nfloat path=exp(-abs(u.x-body().x)/(.025+depth*.14));\nfloat spark=smoothstep(.62,.88,n(wp*vec2(28.,70.)+vec2(t*.9,t*2.3)));\nc+=mix(vec3(1.,.78,.38),vec3(.65,.75,.95),step(.5,p))*path*spark*.75*smoothstep(H-.1,H+.12,body().y)*(1.-depth*.6);\nc=mix(c,mix(vec3(.12,.06,.16),vec3(.005,.015,.04),night()),depth*.45+smoothstep(.55,1.,depth)*.45);}\nc*=1.-.12*smoothstep(.06,.2,p);\nc+=(h(gl_FragCoord.xy)-.5)/255.;\ngl_FragColor=vec4(c,1.);}`;\nlet U;\nif(gl){const pr=gl.createProgram();\n[[gl.VERTEX_SHADER,'attribute vec2 v;void main(){gl_Position=vec4(v,0,1);}'],[gl.FRAGMENT_SHADER,frag]].forEach(([k,src])=>{const o=gl.createShader(k);gl.shaderSource(o,src);gl.compileShader(o);gl.attachShader(pr,o)});\ngl.linkProgram(pr);\nif(gl.getProgramParameter(pr,gl.LINK_STATUS)){gl.useProgram(pr);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);\nU=Object.fromEntries(['res','t','p','cy'].map(k=>[k,gl.getUniformLocation(pr,k)]))}}\nlet smooth=0,last=0;\nfunction draw(now){\nconst target=Math.max(0,Math.min(1,scrollY/(document.documentElement.scrollHeight-innerHeight||1)));\nsmooth=still?target:smooth+(target-smooth)*.12;\nif(U){const k=Math.min(1,850/Math.max(cv.clientWidth,cv.clientHeight)),w=cv.clientWidth*k|0,hh=cv.clientHeight*k|0;\nif(cv.width!==w||cv.height!==hh){cv.width=w;cv.height=hh;gl.viewport(0,0,w,hh)}\nconst hero=Math.max(0,1-scrollY/innerHeight);\ngl.uniform2f(U.res,w,hh);gl.uniform1f(U.t,still?0:now/1000);gl.uniform1f(U.p,smooth);gl.uniform1f(U.cy,.5+.14*hero);gl.drawArrays(gl.TRIANGLES,0,3)}}\nconst tick=now=>{if(document.hidden)return;if(now-last>33){last=now;draw(now)}requestAnimationFrame(tick)};\ndocument.addEventListener('visibilitychange',()=>{if(!document.hidden&&!still)requestAnimationFrame(tick)});\naddEventListener('scroll',()=>{if(head)head.classList.toggle('scrolled',scrollY>30);if(still)draw(0)},{passive:true});\nif(still){draw(0);addEventListener('resize',()=>draw(0))}else requestAnimationFrame(tick);\n})();</script>" + "</body>", 1)
             headers = dict(response.headers)
             for key in ("content-length", "content-encoding", "transfer-encoding"):
