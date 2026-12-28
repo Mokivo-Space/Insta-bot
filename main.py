@@ -700,7 +700,17 @@ def list_posts(_: bool = Depends(require_admin)):
         accounts = account_response.json().get("data", [])
         if not accounts:
             raise HTTPException(404, "No assigned Instagram account was found. Reconnect the account first.")
-        account = accounts[0]
+        active_rows, _ = db(
+            "SELECT value FROM settings WHERE name=?",
+            ("active_instagram_account_id",), True,
+        )
+        active_id = str(active_rows[0][0]) if active_rows else ""
+        account = next(
+            (item for item in accounts if str(item.get("id")) == active_id),
+            None,
+        ) if active_id else accounts[0]
+        if account is None:
+            raise HTTPException(409, "The selected Instagram account is not available with the active Meta connection. Reconnect that account.")
         account_id = str(account["id"])
         media_response = httpx.get(
             f"{API}/{account_id}/media", headers=AUTH,
