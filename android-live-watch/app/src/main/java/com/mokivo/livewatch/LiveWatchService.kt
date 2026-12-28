@@ -141,16 +141,16 @@ class LiveWatchService : Service() {
     }
 
     private fun startAsForeground() {
-        val channelId = "mokivo_live_watch"
+        val channelId = "mokivo_live_watch_v2"
         if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(channelId, "Mokivo Live Watch", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(channelId, "Mokivo Live Watch", NotificationManager.IMPORTANCE_DEFAULT).apply { description = "Visible while Mokivo is actively sharing your screen for Reel analysis." }
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
         val stopIntent = PendingIntent.getService(
             this, 1, Intent(this, LiveWatchService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val builder = if (Build.VERSION.SDK_INT >= 26) {
+        val openIntent = PendingIntent.getActivity(\n            this, 2, Intent(this, MainActivity::class.java),\n            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE\n        )\n        val builder = if (Build.VERSION.SDK_INT >= 26) {
             Notification.Builder(this, channelId)
         } else {
             @Suppress("DEPRECATION")
