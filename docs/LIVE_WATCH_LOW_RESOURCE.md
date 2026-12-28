@@ -12,7 +12,7 @@ This is a native Android capability. The existing mobile web/PWA cannot reliably
 - Use ImageReader with maxImages=2 and acquireLatestImage(); close every Image immediately.
 - Keep at most one frame in flight. Drop stale frames when network/model processing is behind; never queue an unbounded backlog.
 - Avoid storing a recording. Frames are transient and discarded after sending unless the user explicitly approves saving a reference.
-- Audio: mono 16 kHz PCM in short bounded chunks; use Android AudioRecord/AudioTrack in the foreground service.
+- Audio: microphone is mono 16 kHz PCM in short bounded chunks. Optional Reel-audio capture is OFF by default; only after the user checks the opt-in does the service request Android playback capture filtered to Instagram's app UID and media usage. If Instagram or Android blocks capture, fall back to microphone-only. Mix the two streams into one bounded PCM path.
 - Do not run local ML, OCR, face recognition, video encoding, or background polling on the phone.
 - Stop projection, microphone, audio output, WebSocket and foreground notification immediately when the user taps Stop or Android revokes projection.
 
