@@ -59,7 +59,11 @@ def install_comment_agent(app, db, require_admin):
     router = APIRouter()
     pk = "SERIAL" if os.getenv("DATABASE_URL", "").strip() else "INTEGER"
     db("CREATE TABLE IF NOT EXISTS mokivo_comment_settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
-    db("CREATE TABLE IF NOT EXISTS mokivo_comment_approvals (id " + pk + " PRIMARY KEY, comment_id TEXT NOT NULL UNIQUE, username TEXT, comment_text TEXT NOT NULL, reason TEXT NOT NULL, suggested_reply TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    db("CREATE TABLE IF NOT EXISTS mokivo_comment_approvals (id " + pk + " PRIMARY KEY, account_id TEXT, comment_id TEXT NOT NULL UNIQUE, username TEXT, comment_text TEXT NOT NULL, reason TEXT NOT NULL, suggested_reply TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    try:
+        db("ALTER TABLE mokivo_comment_approvals ADD COLUMN account_id TEXT")
+    except Exception:
+        pass
     for name, value in (("comments_enabled", "0"), ("auto_replies_enabled", "0")):
         db("INSERT INTO mokivo_comment_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", (name, value))
 
@@ -70,7 +74,21 @@ def install_comment_agent(app, db, require_admin):
     def set_setting(name, value):
         db("INSERT INTO mokivo_comment_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", (name, str(value)))
 
-    def token():
+    def token(account_id=None):
+        if account_id:
+            account_rows, _ = db(
+                "SELECT access_token FROM instagram_accounts WHERE account_id=?",
+                (str(account_id),), True,
+            )
+            if account_rows and account_rows[0][0]:
+                return str(account_rows[0][0]).strip()
+            active_rows, _ = db(
+                "SELECT value FROM settings WHERE name=?",
+                ("active_instagram_account_id",), True,
+            )
+            active_id = str(active_rows[0][0]) if active_rows and active_rows[0][0] else ""
+            if active_id != str(account_id):
+                return ""
         rows, _ = db("SELECT value FROM settings WHERE name=?", ("instagram_access_token",), True)
         return (rows[0][0] if rows and rows[0][0] else os.getenv("ACCESS_TOKEN") or os.getenv("TOKEN") or "").strip()
 
@@ -116,14 +134,14 @@ def install_comment_agent(app, db, require_admin):
         reason = str(verdict.get("reason") or "Needs a human review.")[:500]
         reply = str(verdict.get("suggested_reply") or "")[:1000]
         if verdict.get("needs_approval"):
-            db("INSERT INTO mokivo_comment_approvals(comment_id,username,comment_text,reason,suggested_reply,status) VALUES(?,?,?,?,?,'pending') ON CONFLICT(comment_id) DO NOTHING", (comment_id, str(user.get("username") or "?")[:80], comment_text[:1500], reason, reply))
+            db("INSERT INTO mokivo_comment_approvals(account_id,comment_id,username,comment_text,reason,suggested_reply,status) VALUES(?,?,?,?,?,?,'pending') ON CONFLICT(comment_id) DO UPDATE SET account_id=COALESCE(mokivo_comment_approvals.account_id,excluded.account_id)", (str(account_id or ""), comment_id, str(user.get("username") or "?")[:80], comment_text[:1500], reason, reply))
             db("UPDATE logs SET status=?,dm_status=?,public_status=? WHERE comment_id=?", ("held for Mokivo approval", "held: approval required", "held: approval required", comment_id))
             return True
         if auto_on:
             safe_reply = reply or "Thanks for your comment! 😊"
             comment["_mokivo_public_reply_handled"] = True
             try:
-                tok = token()
+                tok = token(account_id)
                 if not tok:
                     comment["_mokivo_public_reply_status"] = "failed: Instagram token unavailable"
                     print("[comment-debug] public_reply_result sent=False reason=token_missing", flush=True)
@@ -200,10 +218,10 @@ def install_comment_agent(app, db, require_admin):
         decision = str(body.get("decision") or "").lower()
         if decision not in ("approve", "reject"):
             raise HTTPException(400, "Decision must be approve or reject.")
-        rows, _ = db("SELECT comment_id,suggested_reply,status FROM mokivo_comment_approvals WHERE id=?", (approval_id,), True)
+        rows, _ = db("SELECT comment_id,suggested_reply,status,account_id FROM mokivo_comment_approvals WHERE id=?", (approval_id,), True)
         if not rows:
             raise HTTPException(404, "Approval item not found.")
-        comment_id, reply, status = rows[0]
+        comment_id, reply, status, account_id = rows[0]
         if status != "pending":
             return {"status":"already_resolved","message":"This comment was already handled."}
         if decision == "reject":
@@ -211,9 +229,11 @@ def install_comment_agent(app, db, require_admin):
             return {"status":"rejected","message":"Comment rejected. No reply was sent."}
         if not reply:
             raise HTTPException(400, "There is no suggested reply. No action was taken.")
-        tok = token()
+        if not account_id:
+            raise HTTPException(409, "This older approval has no saved Instagram account association. No reply was sent; reject it and wait for a fresh comment.")
+        tok = token(account_id)
         if not tok:
-            raise HTTPException(503, "Instagram token is unavailable. Reconnect Instagram.")
+            raise HTTPException(503, "The Instagram account for this approval is unavailable. Reconnect that account.")
         try:
             with httpx.Client(timeout=20) as client:
                 r = client.post(f"{GRAPH}/{comment_id}/replies", headers={"Authorization":"Bearer "+tok}, data={"message":reply})
