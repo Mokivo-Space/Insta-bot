@@ -3,6 +3,7 @@ package com.mokivo.livewatch
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -40,6 +41,7 @@ class MainActivity : android.app.Activity() {
             addJavascriptInterface(WatchBridge(), "MokivoNative")
             webViewClient = object : WebViewClient() {
                 override fun onReceivedHttpAuthRequest(view: WebView?, handler: HttpAuthHandler, host: String, realm: String?) {
+                    if (host != "mokivo-ai-test.onrender.com") { handler.cancel(); return }
                     val password = EditText(this@MainActivity).apply { inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; hint = "Mokivo test-service password" }
                     AlertDialog.Builder(this@MainActivity)
                         .setTitle("Sign in to Mokivo")
@@ -50,6 +52,10 @@ class MainActivity : android.app.Activity() {
                             val value = password.text?.toString().orEmpty()
                             if (value.isNotBlank()) handler.proceed("admin", value) else handler.cancel()
                         }.setOnCancelListener { handler.cancel() }.show()
+                }
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    if (url.isNullOrBlank() || url.startsWith(baseUrl)) return false
+                    return try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))); true } catch (_: Exception) { true }
                 }
             }
             loadUrl("$baseUrl/jarvis")
