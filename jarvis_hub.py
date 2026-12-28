@@ -66,15 +66,15 @@ try{
    if(!confirm('Pause background learning and the Jarvis automation cycle? Existing comment-to-DM settings are not changed by this action.'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:false});answer='Background automation paused.';}
  }else if(/\b(resume|enable|start)\b.*\bautomation\b/.test(q)&&!/dm automation|comment.?to.?dm/.test(q)){
    if(!confirm('Resume scheduled background learning and account analysis?'))answer='No changes made.';else{await api('/api/automation/settings',{enabled:true});answer='Background automation resumed.';}
- }else if(/\\b(enable|turn on|start)\\b/.test(q)&&/public replies?/.test(q)){
+ }else if(/\b(enable|turn on|start)\b/.test(q)&&/public replies?/.test(q)){
    if(!confirm('Permission request: allow Mokivo to post the configured public reply under eligible Instagram comments?'))answer='Permission not granted. Public replies remain unchanged.';else{await api('/api/jarvis/settings',{public_replies:true});answer='Public replies enabled.';}
- }else if(/\\b(disable|turn off|stop)\\b/.test(q)&&/public replies?/.test(q)){
+ }else if(/\b(disable|turn off|stop)\b/.test(q)&&/public replies?/.test(q)){
    await api('/api/jarvis/settings',{public_replies:false});answer='Public replies disabled.';
- }else if(/\\b(enable|turn on|start|resume)\\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
+ }else if(/\b(enable|turn on|start|resume)\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
    if(!confirm('Permission request: resume comment-to-DM automation? This may send Instagram DMs according to your existing keyword and fallback rules.'))answer='Permission not granted. DM automation remains unchanged.';else{await api('/api/jarvis/settings',{bot_paused:false});answer='Comment-to-DM automation resumed using your existing rules.';}
- }else if(/\\b(disable|turn off|stop|pause)\\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
+ }else if(/\b(disable|turn off|stop|pause)\b/.test(q)&&/dm automation|comment.?to.?dm/.test(q)){
    if(!confirm('Pause comment-to-DM automation? This stops automatic comment-triggered DMs and public replies handled by the main bot.'))answer='No changes made.';else{await api('/api/jarvis/settings',{bot_paused:true});answer='Comment-to-DM automation paused.';}
- }else if(/\\b(public reply|dm automation|campaign|post manager)\\b/.test(q)){
+ }else if(/\b(public reply|dm automation|campaign|post manager)\b/.test(q)){
    answer='I can control comment monitoring, low-risk auto replies, public replies and the main DM automation. Campaign editing and per-post controls are the next integration step.';
  }else{
    answer='I can make scripts, analyse and learn from your Reels, check system status, manage comments, public replies and DM automation. Try: “Make me a Reel script” or “Analyse my Reels”.';
