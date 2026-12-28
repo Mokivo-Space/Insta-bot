@@ -392,6 +392,7 @@ When reference images are provided, inspect them carefully. Extract only the req
         wants_saved_style = any(term in brief_lower for term in ("saved reference", "saved style", "remembered style", "learned style", "style i saved", "reference i saved"))
         if wants_saved_style:
             try:
+                ensure_live_visual_memory_table()
                 remembered, _ = db("SELECT id,image_base64,description,user_note FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 2", fetch=True)
             except Exception:
                 remembered = []
@@ -759,7 +760,8 @@ Rules:
             raise HTTPException(400,"Unsupported Jarvis action.")
         return {"ok":True,"reply":result}
 
-    db("CREATE TABLE IF NOT EXISTS mokivo_live_visual_memories (id TEXT PRIMARY KEY, image_base64 TEXT NOT NULL, description TEXT NOT NULL, user_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
+    def ensure_live_visual_memory_table():
+        db("CREATE TABLE IF NOT EXISTS mokivo_live_visual_memories (id TEXT PRIMARY KEY, image_base64 TEXT NOT NULL, description TEXT NOT NULL, user_note TEXT NOT NULL DEFAULT '', created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP)")
     reference_tickets = {}
 
     @router.post("/api/jarvis/live-reference-ticket")
@@ -793,6 +795,7 @@ Rules:
         if not description:
             description = "Visual reference saved during a Jarvis Live Watch session."
         reference_id = secrets.token_urlsafe(12)
+        ensure_live_visual_memory_table()
         db("INSERT INTO mokivo_live_visual_memories(id,image_base64,description,user_note) VALUES(?,?,?,?)",
            (reference_id, image, description, note))
         db("DELETE FROM mokivo_live_visual_memories WHERE id NOT IN (SELECT id FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 20)")
@@ -800,11 +803,13 @@ Rules:
 
     @router.get("/api/jarvis/live-references")
     def list_live_references(_=Depends(require_admin)):
+        ensure_live_visual_memory_table()
         rows, _ = db("SELECT id,description,user_note,created_at FROM mokivo_live_visual_memories ORDER BY created_at DESC LIMIT 30", fetch=True)
         return {"references":[{"id":str(r[0]),"description":str(r[1] or ""),"user_note":str(r[2] or ""),"created_at":str(r[3] or "")} for r in rows]}
 
     @router.get("/api/jarvis/live-references/{reference_id}")
     def get_live_reference(reference_id: str, _=Depends(require_admin)):
+        ensure_live_visual_memory_table()
         rows, _ = db("SELECT id,image_base64,description,user_note,created_at FROM mokivo_live_visual_memories WHERE id=?", (reference_id,), True)
         if not rows:
             raise HTTPException(404, "Saved visual reference not found.")
@@ -813,6 +818,7 @@ Rules:
 
     @router.delete("/api/jarvis/live-references/{reference_id}")
     def delete_live_reference(reference_id: str, _=Depends(require_admin)):
+        ensure_live_visual_memory_table()
         _, count = db("DELETE FROM mokivo_live_visual_memories WHERE id=?", (reference_id,))
         if not count:
             raise HTTPException(404, "Saved visual reference not found.")
