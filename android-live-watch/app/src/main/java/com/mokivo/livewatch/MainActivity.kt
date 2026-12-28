@@ -57,7 +57,7 @@ class MainActivity : Activity() {
         })
         server = field("Mokivo server URL", intent?.data?.getQueryParameter("server") ?: "https://mokivo-ai-test.onrender.com", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         username = field("Mokivo dashboard username", "admin")
-        password = field("Mokivo dashboard password", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        password = field("Test service ADMIN_KEY (not Instagram password)", "", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         root.addView(Button(this).apply {
             text = "Start screen sharing"
             setOnClickListener { startSession() }
@@ -103,13 +103,22 @@ class MainActivity : Activity() {
                     doOutput = true
                     setRequestProperty("Authorization", "Basic " + Base64.getEncoder().encodeToString((user + ":" + pass).toByteArray()))
                     setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "Mokivo-Live-Watch-Android/1.1")
                 }
                 connection.outputStream.use { it.write("{}".toByteArray()) }
                 val code = connection.responseCode
                 val response = (if (code in 200..299) connection.inputStream else connection.errorStream)
                     ?.bufferedReader()?.use { it.readText() } ?: ""
                 connection.disconnect()
-                if (code !in 200..299) throw IllegalStateException("Mokivo returned HTTP " + code + ". Check your dashboard login.")
+                if (code !in 200..299) {
+                    val detail = try {
+                        val json = JSONObject(response)
+                        json.optString("detail").ifBlank { json.optString("message") }.ifBlank { response }
+                    } catch (_: Exception) { response }
+                    val safeDetail = detail.replace(Regex("<[^>]*>"), " ").replace(Regex("\\s+"), " ").trim().take(220)
+                    throw IllegalStateException("Mokivo HTTP $code" + if (safeDetail.isNotBlank()) ": $safeDetail" else ". Empty server response.")
+                }
                 sessionTicket = JSONObject(response).getString("ticket")
                 runOnUiThread {
                     status.text = "Approve Android's screen capture prompt to begin."
