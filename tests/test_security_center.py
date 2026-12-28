@@ -47,6 +47,9 @@ def test_security_center_protects_pages_and_reports_without_secrets(tmp_path, mo
 
     overview = client.get("/api/security/overview")
     assert overview.status_code == 200
+    overview_data = overview.json()
+    assert any(check["name"] == "Admin route coverage" for check in overview_data["checks"])
+    assert overview_data["runtime"]["Unexpected unprotected routes"] == 1
     body = overview.text
     assert "never-return-this-secret" not in body
     assert "never-return-this-key" not in body
