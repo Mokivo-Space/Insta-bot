@@ -40,7 +40,7 @@ button,input{font:inherit}button{cursor:pointer}button:disabled{opacity:.5;curso
 <select id="voiceChoice" aria-label="ElevenLabs voice" style="max-width:180px;background:#202a26;color:#edf2ee;border:1px solid #303d37;border-radius:10px;padding:9px"><option value="">Choose voice</option></select>
 <video id="videoPreview" controls playsinline style="display:none;width:min(100%,300px);border-radius:14px;background:#080b09"></video>
 <audio id="voicePreview" controls style="display:none;max-width:100%"></audio>
-<a id="videoDownload" class="action" style="display:none" download="mokivo-animated-reel.webm">Download Reel</a>
+<a id="videoDownload" class="action" style="display:none">Download Reel</a><a id="coverDownload" class="action" style="display:none" download="mokivo-reel-cover.png">Download Cover</a>
 </div>
 <div class="permission">Sensitive actions — such as enabling automatic public replies, sending messages or pausing automation — require a separate confirmation. Microphone access is controlled by Android/browser permissions.</div></section>
 <aside class="side-stack">
@@ -79,7 +79,7 @@ $('commandForm').addEventListener('submit',e=>{e.preventDefault();runCommand(inp
 document.querySelectorAll('[data-command]').forEach(b=>b.addEventListener('click',()=>runCommand(b.dataset.command)));
 $('learnNow').addEventListener('click',()=>runCommand('Analyse my Reels and learn from their hooks'));
 $('refresh').addEventListener('click',refresh);
-let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null;
+let lastContentProjectId=null,voiceListLoaded=false,lastVideoUrl=null,lastCoverUrl=null;
 async function loadElevenVoices(){
  const select=$('voiceChoice');select.innerHTML='<option value="">Loading voices…</option>';
  try{const data=await api('/api/jarvis/content/voices');select.innerHTML='<option value="">Choose voice</option>';for(const v of data.voices||[]){const opt=document.createElement('option');opt.value=v.voice_id;opt.textContent=v.name+(v.category?' · '+v.category:'');select.append(opt);}voiceListLoaded=true;if(!data.voices?.length)select.innerHTML='<option value="">No voices available</option>';}
@@ -96,7 +96,7 @@ async function renderAnimatedReel(){
   const fps=30,stream=canvas.captureStream(fps),tracks=[...stream.getVideoTracks()];let audioCtx=null,audioSource=null;
   try{const audioRes=await fetch('/api/jarvis/content/audio/'+encodeURIComponent(lastContentProjectId));if(audioRes.ok){const bytes=await audioRes.arrayBuffer();audioCtx=new AudioContext();await audioCtx.resume();const decoded=await audioCtx.decodeAudioData(bytes);audioDuration=decoded.duration;const dest=audioCtx.createMediaStreamDestination();audioSource=audioCtx.createBufferSource();audioSource.buffer=decoded;audioSource.connect(dest);audioSource.connect(audioCtx.destination);tracks.push(...dest.stream.getAudioTracks());}}
   catch(e){addEvent('No saved voiceover found; rendering visuals without audio.');}
-  const combined=new MediaStream(tracks);const mime=MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')?'video/webm;codecs=vp9,opus':(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')?'video/webm;codecs=vp8,opus':'video/webm');
+  const combined=new MediaStream(tracks);const mp4Mime='video/mp4;codecs=avc1.42E01E,mp4a.40.2';const mime=MediaRecorder.isTypeSupported(mp4Mime)?mp4Mime:(MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')?'video/webm;codecs=vp9,opus':(MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')?'video/webm;codecs=vp8,opus':'video/webm'));
   const recorder=new MediaRecorder(combined,{mimeType:mime,videoBitsPerSecond:4500000});const chunks=[];recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   const done=new Promise((resolve,reject)=>{recorder.onstop=()=>resolve(new Blob(chunks,{type:mime}));recorder.onerror=()=>reject(new Error('Browser video recording failed.'));});
   const starts=[];let total=0;for(const scene of scenes){const len=Math.max(2,Number(scene.seconds)||4);starts.push({scene,start:total,end:total+len});total+=len;}
@@ -119,7 +119,7 @@ async function renderAnimatedReel(){
   recorder.start(250);const start=performance.now();
   await new Promise(resolve=>{function frame(now){const t=Math.min(duration,(now-start)/1000);draw(t);if(t<duration)requestAnimationFrame(frame);else resolve();}requestAnimationFrame(frame);});
   if(audioSource)audioSource.start(0);await new Promise(r=>setTimeout(r,Math.min(duration,45)*1000));recorder.stop();const blob=await done;combined.getTracks().forEach(t=>t.stop());if(audioCtx)await audioCtx.close().catch(()=>{});
-  if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);lastVideoUrl=URL.createObjectURL(blob);const video=$('videoPreview');video.src=lastVideoUrl;video.style.display='block';const dl=$('videoDownload');dl.href=lastVideoUrl;dl.style.display='inline-flex';addEvent('Animated vertical Reel rendered. Preview it, then download the WebM video.');
+  if(lastVideoUrl)URL.revokeObjectURL(lastVideoUrl);lastVideoUrl=URL.createObjectURL(blob);const video=$('videoPreview');video.src=lastVideoUrl;video.style.display='block';const dl=$('videoDownload');dl.href=lastVideoUrl;const ext=mime.startsWith('video/mp4')?'mp4':'webm';dl.download='mokivo-animated-reel.'+ext;dl.style.display='inline-flex';if(lastCoverUrl)URL.revokeObjectURL(lastCoverUrl);const coverBlob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(coverBlob){lastCoverUrl=URL.createObjectURL(coverBlob);const cover=$('coverDownload');cover.href=lastCoverUrl;cover.style.display='inline-flex';}addEvent('Animated vertical Reel rendered. Preview it, then download the video and cover image.');
  }catch(e){addEvent('Video render failed: '+e.message,'error');}
  finally{btn.disabled=false;btn.textContent='Render animated Reel';}
 }
