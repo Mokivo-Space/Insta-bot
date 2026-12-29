@@ -79,7 +79,8 @@ def init_db():
     for name, value in defaults.items():
         db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", (name, value))
     # One-time migration: enable the requested public reply for matching keyword comments.
-    if setting("comment_reply_v2") != "1":
+    migration_rows, _ = db("SELECT value FROM settings WHERE name=?", ("comment_reply_v2",), True)
+    if not migration_rows or migration_rows[0][0] != "1":
         db("UPDATE settings SET value=? WHERE name=?", ("1", "public_replies"))
         db("UPDATE settings SET value=? WHERE name=?", ("Hey, check your DM", "public_reply_message"))
         db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("comment_reply_v2", "1"))
