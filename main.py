@@ -29,7 +29,7 @@ We help businesses build a stronger Instagram presence through content managemen
 Are you looking to grow your business's Instagram presence, or just exploring what we offer?
 
 Would love to know! 🤝"""
-DEFAULT_CAMPAIGNS = [("PRICE", DEFAULT_MESSAGE), ("LINK", DEFAULT_MESSAGE), ("INFO", DEFAULT_MESSAGE)]
+DEFAULT_CAMPAIGNS = [("PRICE", DEFAULT_MESSAGE), ("LINK", DEFAULT_MESSAGE), ("GROW", DEFAULT_MESSAGE), ("LOCATION", DEFAULT_MESSAGE), ("ADDRESS", DEFAULT_MESSAGE), ("INFO", DEFAULT_MESSAGE)]
 
 # DATABASE_URL enables PostgreSQL (e.g. Supabase). Without it, SQLite is used.
 def _connect():
@@ -75,9 +75,14 @@ def init_db():
     for keyword, message in DEFAULT_CAMPAIGNS:
         db("INSERT INTO campaigns(keyword,message,active) VALUES(?,?,1) ON CONFLICT(keyword) DO NOTHING", (keyword, message))
     defaults = {"paused": "0", "public_replies": "0", "dm_mode": "both", "default_dm": DEFAULT_MESSAGE,
-                "public_reply_message": "I've sent you a DM! Please check your inbox. 👋"}
+                "public_reply_message": "Hey, check your DM"}
     for name, value in defaults.items():
         db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO NOTHING", (name, value))
+    # One-time migration: enable the requested public reply for matching keyword comments.
+    if setting("comment_reply_v2") != "1":
+        db("UPDATE settings SET value=? WHERE name=?", ("1", "public_replies"))
+        db("UPDATE settings SET value=? WHERE name=?", ("Hey, check your DM", "public_reply_message"))
+        db("INSERT INTO settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value", ("comment_reply_v2", "1"))
 
 
 init_db()
@@ -209,7 +214,7 @@ def handle(account_id, comment):
         return
     rows, _ = db("SELECT keyword,message FROM campaigns WHERE active=1 ORDER BY id", fetch=True)
     matched = next(((keyword, message) for keyword, message in rows
-                    if re.search(rf"(?<!\\w){re.escape(keyword)}(?!\\w)", comment_text, re.I)), None)
+                    if re.search(rf"(?<!\w){re.escape(keyword)}(?!\w)", comment_text, re.I)), None)
     mode = setting("dm_mode", "both")
     message = matched[1] if matched else (setting("default_dm", DEFAULT_MESSAGE) if mode == "both" else "")
     dm_status = "skipped: no keyword match" if not message else "sending"
@@ -221,7 +226,7 @@ def handle(account_id, comment):
         except httpx.HTTPError as exc:
             dm_status = f"failed: {type(exc).__name__}"
     public_status = "off"
-    if setting("public_replies") == "1":
+    if matched and setting("public_replies") == "1":
         try:
             public = httpx.post(f"{API}/{comment_id}/replies", headers=AUTH, timeout=20,
                                 data={"message": setting("public_reply_message", "I've sent you a DM! Please check your inbox. 👋")})
